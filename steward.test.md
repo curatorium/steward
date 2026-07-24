@@ -338,6 +338,21 @@ sourced       | source ./steward          | exports, does not run | ✅
 
 ---
 
+## Progress output and failure diagnostics
+
+Scenario        | Invocation                                | Expected                        | ✓/✗
+----------------|--------------------------------------------|--------------------------------|----
+banner-shown    | apply:eager (scripts present)             | "==> eager" banner emitted      | ✅
+banner-hidden   | apply:eager (no scripts)                  | no banner, no-op                | ✅
+guard-skip-line | task with guard --file (satisfied)        | "skip <task> (guard: ...)" line | ✅
+task-line       | task with a keyword call                  | "task <name>" line              | ✅
+quiet-flag      | steward --dry-run --quiet                 | no progress output on stderr    | ✅
+clean-stdout    | steward --dry-run                         | stdout carries only dry-run output | ✅
+include-missing | steward --dry-run /nonexistent            | "steward: include ... failed:"  | ✅
+task-failure    | task that fails                           | "steward: <name> failed: <cmd>" | ✅
+
+---
+
 ## steward::apply package managers
 
 Scenario         | Invocation                       | Expected                              | ✓/✗
@@ -379,13 +394,13 @@ no-kubernetes   | apply:helm (kubectl always fails)  | times out, no helm upgrad
 Scenario        | Invocation                          | Expected                          | ✓/✗
 ----------------|-------------------------------------|-----------------------------------|----
 eager-order     | eager-10-a.sh, eager-50-b.sh        | executed in ord order             | ✅
-eager-failure   | eager script exits non-zero         | ERROR on stderr, exit 1           | ✅
+eager-failure   | eager script exits non-zero         | labelled failure on stderr, exit 1| ✅
 eager-empty     | no eager scripts                    | no-op, returns 0                  | ✅
 defer-order     | defer-10-a.sh, defer-50-b.sh        | executed in ord order             | ✅
-defer-failure   | defer script exits non-zero         | ERROR on stderr, exit 1           | ✅
+defer-failure   | defer script exits non-zero         | labelled failure on stderr, exit 1| ✅
 hook-stage      | before-apt, after-apt, before-npm   | only the named stage runs         | ✅
 hook-order      | hook-before-apt-10 / -50            | executed in ord order             | ✅
-hook-failure    | hook script exits non-zero          | ERROR on stderr, exit 1           | ✅
+hook-failure    | hook script exits non-zero          | labelled failure on stderr, exit 1| ✅
 hook-empty      | no hook scripts for stage           | no-op, returns 0                  | ✅
 
 ---
@@ -486,5 +501,5 @@ requested-kept   | apt --temp jq; apt wget           | wget kept in the final im
 
 | ✅ Pass | ❌ Fail | ⚠️ Error |
 |---------|---------|----------|
-| 274 | 0 | 0 |
+| 282 | 0 | 0 |
 

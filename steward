@@ -13,6 +13,7 @@
 # @flag [-f|--force] -- Force -- skip all guard checks (treat every guard as passed).
 # @flag [-d|--dry-run] -- Dry run -- read the Stewardfiles, check the syntax & parameters, display what commands would be executed.
 # @opt  [-x|--trace <lvl: app|all>] -- Level of trace tracing, "app" traces only calls from this file, "all" also traces dependencies. Default none.
+# @flag [-q|--quiet] -- Quiet -- suppress progress output on stderr.
 # @flag [-h|--help] -- Prints out the usage guide.
 #
 # @arg [...file|url] -- Paths or URLs to process, default: Stewardfile
@@ -30,6 +31,7 @@ function steward:main() {
 	local task=();     args:opt -a task t;
 	local force=;      args:flag force f; # dynamic scope: read by steward:guard()
 	local dry_run=;    args:flag dry-run d;
+	local quiet=;      args:flag quiet q; # dynamic scope: read by steward::say/note()
 
 	steward::init;
 
@@ -69,8 +71,13 @@ function steward:main() {
 				    # be recorded to disk for the unmatched-task warning below to see it.
 				    printf '%s\n' "$func" >> /tmp/steward/matched-tasks;
 				  fi
+				  rm -f /tmp/steward/.guard-hit;
 				  # Per-task subshell: guard's `exit 0` terminates only this subshell, not the whole pipeline
 				  ("$func");
+				  local outcome="task" subject="$func";
+				  [[ -f /tmp/steward/.guard-hit ]] && outcome="skip" && subject="$func (guard: $(cat /tmp/steward/.guard-hit))";
+				  rm -f /tmp/steward/.guard-hit;
+				  steward::note "$outcome" "$subject";
 				done
 			)
 		done
@@ -89,6 +96,8 @@ function steward:main() {
 
 function steward::init() {
 	strict:on;
+
+	trap 'steward::on-error' ERR;
 
 	rm -fR /tmp/steward;
 	mkdir -p /tmp/steward;
@@ -126,6 +135,52 @@ function steward::init() {
 	fi
 }
 
+# Bold stage banner.
+function steward::say() {
+	[[ "${quiet:-}" == "true" ]] && return 0;
+	if [[ -t 2 ]]; then
+		printf '\033[1m==> %s\033[0m\n' "$*" >&2;
+	else
+		printf '==> %s\n' "$*" >&2;
+	fi
+}
+
+# Outcome-first per-item line, colored by outcome (mirrors bash-import's import:log).
+function steward::note() {
+	[[ "${quiet:-}" == "true" ]] && return 0;
+	local outcome="$1"; shift;
+
+	if [[ -t 2 ]]; then
+		local GRN=$'\033[32m' YLW=$'\033[33m' RED=$'\033[31m' RST=$'\033[0m';
+		local color="$GRN";
+		[[ "$outcome" == "skip" ]] && color="$YLW";
+		[[ "$outcome" == "fail" ]] && color="$RED";
+		printf "  %s%-7s%s %s\n" "$color" "$outcome" "$RST" "$*" >&2;
+	else
+		printf "  %-7s %s\n" "$outcome" "$*" >&2;
+	fi
+}
+
+function steward::on-error() {
+	# The same failure re-triggers this trap once per enclosing subshell as the
+	# exit status bubbles up; keep only the innermost, most specific report.
+	[[ -f /tmp/steward/.error-reported ]] && return 0;
+	touch /tmp/steward/.error-reported;
+
+	local stage="" frame;
+	for frame in "${FUNCNAME[@]:1}"; do
+		[[ "$frame" == steward::apply:* ]] || continue;
+		stage="${frame#steward::apply:}";
+		break;
+	done
+	if [[ -z "$stage" ]]; then
+		stage="${FUNCNAME[1]#steward::}";
+		stage="${stage#steward:}";
+	fi
+
+	echo "steward: $stage failed: $BASH_COMMAND" >&2;
+}
+
 # @name include
 # @type keyword
 # @desc Include another Stewardfile (supports local files, URLs, and GitHub shorthand)
@@ -136,6 +191,7 @@ function steward::init() {
 function steward:include() {
 	local ARGS=("$@");
 	local url="" file=; args:arg url '^https?://' || args:arg file;
+	local label="${url:-$file}";
 
 	if [[ -n "$url" ]]; then
 		file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
@@ -143,8 +199,12 @@ function steward:include() {
 		curl -1fsSLR -z "$file" -o "$file" "$url";
 	fi
 
+	steward::note include "$label";
+
+	# bash's `source` bypasses the ERR trap when the file itself can't be opened
+	# (unlike a failing command inside it), so report that case explicitly.
 	# shellcheck source=/dev/null
-	source "$file";
+	source "$file" || { echo "steward: include $label failed: source $file" >&2; exit 1; };
 }
 
 # @name guard
@@ -174,17 +234,23 @@ function steward:guard() {
 	local cmd=;  args:flag cmd c;
 	local name=; args:arg name;
 
+	local kind="command";
+	[[ "$file" == "true" ]] && kind="file";
+	[[ "$dir"  == "true" ]] && kind="dir";
+	[[ "$pkg"  == "true" ]] && kind="pkg";
+	[[ "$cmd"  == "true" ]] && kind="cmd";
+
 	# exit (not return): each task runs in its own subshell, exit 0 skips the rest of the task
 	if [[ "$file" == "true" ]]; then
-		[[ -f "$name" ]] && exit 0;
+		[[ -f "$name" ]] && { echo "$kind $name" > /tmp/steward/.guard-hit; exit 0; };
 	elif [[ "$dir" == "true" ]]; then
-		[[ -d "$name" ]] && exit 0;
+		[[ -d "$name" ]] && { echo "$kind $name" > /tmp/steward/.guard-hit; exit 0; };
 	elif [[ "$pkg" == "true" ]]; then
-		dpkg -s "$name" >/dev/null 2>&1 && exit 0;
+		dpkg -s "$name" >/dev/null 2>&1 && { echo "$kind $name" > /tmp/steward/.guard-hit; exit 0; };
 	elif [[ "$cmd" == "true" ]]; then
-		bash -c "$name" >/dev/null 2>&1 && exit 0;
+		bash -c "$name" >/dev/null 2>&1 && { echo "$kind $name" > /tmp/steward/.guard-hit; exit 0; };
 	else
-		type -P "$name" >/dev/null 2>&1 && exit 0;
+		type -P "$name" >/dev/null 2>&1 && { echo "$kind $name" > /tmp/steward/.guard-hit; exit 0; };
 	fi
 	return 0;
 }
@@ -211,8 +277,10 @@ function steward:key() {
 
 function steward::apply:key() {
 	[[ -f /tmp/steward/key.lst ]] || return 0;
+	steward::say "key";
 
 	while IFS="$_SEP" read -r name url; do
+		steward::note key "$name";
 		curl -1fsSLR -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc" "$url";
 		if grep -qe '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "/var/cache/steward/$name.asc"; then
 			gpg --dearmor < "/var/cache/steward/$name.asc" > "/usr/share/keyrings/$name.gpg";
@@ -256,10 +324,12 @@ function steward:src() {
 
 function steward::apply:src() {
 	[[ -f /tmp/steward/src.lst ]] || return 0;
+	steward::say "src";
 
 	# Bare *.deb short-form lines (single field, no separator) land entirely in
 	# $signer here; the branch below treats that as the .deb download URL.
 	while IFS="$_SEP" read -r signer name repo dist comp; do
+		steward::note src "${name:-$signer}";
 		if [[ "$signer" == *.deb ]]; then
 			local file; file="$(printf '%s' "$signer" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
 			curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$signer";
@@ -304,16 +374,19 @@ function steward::apply:apt() {
 		[[ -f "/tmp/steward/$manifest.pkgs" ]] && break;
 		[[ "$manifest" == "apt-temp-try" ]] && return 0;
 	done
+	steward::say "apt";
 
 	apt update -qq;
 
 	# Temp packages install alongside the explicit ones; clean-up decides what goes back out.
 	for manifest in apt apt-temp; do
 		[[ -f "/tmp/steward/$manifest.pkgs" ]] || continue;
+		while IFS= read -r pkg; do steward::note apt "$pkg"; done < "/tmp/steward/$manifest.pkgs";
 		xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs";
 	done
 	for manifest in apt-try apt-temp-try; do
 		[[ -f "/tmp/steward/$manifest.pkgs" ]] || continue;
+		while IFS= read -r pkg; do steward::note apt "$pkg"; done < "/tmp/steward/$manifest.pkgs";
 		xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs" || true;
 	done
 }
@@ -346,8 +419,10 @@ function steward:deb() {
 
 function steward::apply:deb() {
 	[[ -f /tmp/steward/deb.pkgs ]] || return 0;
+	steward::say "deb";
 
 	while IFS="$_SEP" read -r url file try; do
+		steward::note deb "$url";
 		if [[ "$try" == "true" ]]; then
 			curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url" || true;
 		else
@@ -382,8 +457,10 @@ function steward:bin() {
 
 function steward::apply:bin() {
 	[[ -f /tmp/steward/bin.pkgs ]] || return 0;
+	steward::say "bin";
 
 	while IFS="$_SEP" read -r name url; do
+		steward::note bin "$name";
 		curl -1fsSLR -z "/var/cache/steward/$name" -o "/var/cache/steward/$name" "$url";
 		cp "/var/cache/steward/$name" "/usr/local/bin/$name";
 
@@ -414,8 +491,10 @@ function steward:tar() {
 
 function steward::apply:tar() {
 	[[ -f /tmp/steward/tar.pkgs ]] || return 0;
+	steward::say "tar";
 
 	while IFS="$_SEP" read -r name path url keep; do
+		steward::note tar "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
 		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
@@ -463,8 +542,10 @@ function steward::prereq:zip() {
 
 function steward::apply:zip() {
 	[[ -f /tmp/steward/zip.pkgs ]] || return 0;
+	steward::say "zip";
 
 	while IFS="$_SEP" read -r name path url keep; do
+		steward::note zip "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
 		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
@@ -503,14 +584,16 @@ function steward:ext() {
 
 function steward::apply:ext() {
 	[[ -f /tmp/steward/ext.pkgs ]] || return 0;
+	steward::say "ext";
 
 	local file;
 	while IFS="$_SEP" read -r url shell args; do
+		steward::note ext "$url";
 		file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
 		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
 		# shellcheck disable=SC2086
-		"$shell" $args < "/var/cache/steward/$file";
+		"$shell" $args < "/var/cache/steward/$file" || { echo "steward: ext $url failed: $shell $args" >&2; exit 1; };
 	done < /tmp/steward/ext.pkgs;
 }
 
@@ -548,8 +631,10 @@ function steward::prereq:npm() {
 
 function steward::apply:npm() {
 	[[ -f /tmp/steward/npm.pkgs ]] || return 0;
+	steward::say "npm";
 
 	while IFS="$_SEP" read -r dir pkgs; do
+		steward::note npm "${dir/#\!global/global}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
 			npm install --global $pkgs;
@@ -606,8 +691,10 @@ function steward::prereq:composer() {
 
 function steward::apply:composer() {
 	[[ -f /tmp/steward/composer.pkgs ]] || return 0;
+	steward::say "composer";
 
 	while IFS="$_SEP" read -r dir pkgs; do
+		steward::note composer "${dir/#\!global/global}";
 		pkgs="${pkgs//@/:}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
@@ -676,6 +763,7 @@ function steward::prereq:helm() {
 
 function steward::apply:helm() {
 	[[ -f /tmp/steward/helm.pkgs ]] || return 0;
+	steward::say "helm";
 
 	# Wait for kubernetes to be reachable before deploying charts
 	local i=1;
@@ -688,6 +776,7 @@ function steward::apply:helm() {
 	# Add repos
 	if [[ -f /tmp/steward/helm.lst ]]; then
 		while IFS="$_SEP" read -r name url; do
+			steward::note helm "repo $name";
 			helm repo add "$name" "$url";
 		done < /tmp/steward/helm.lst;
 		helm repo update;
@@ -695,6 +784,7 @@ function steward::apply:helm() {
 
 	# Install releases in parallel
 	while IFS="$_SEP" read -r release chart namespace version timeout values; do
+		steward::note helm "$release";
 		[[ "$version" == "-" ]] && version="";
 
 		local -a args=(
@@ -752,8 +842,10 @@ function steward::prereq:pip() {
 
 function steward::apply:pip() {
 	[[ -f /tmp/steward/pip.pkgs ]] || return 0;
+	steward::say "pip";
 
 	while IFS="$_SEP" read -r dir pkgs; do
+		steward::note pip "${dir/#\!global/global}";
 		pkgs="${pkgs//@/==}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
@@ -804,8 +896,10 @@ function steward::prereq:go() {
 
 function steward::apply:go() {
 	[[ -f /tmp/steward/go.pkgs ]] || return 0;
+	steward::say "go";
 
 	while IFS="$_SEP" read -r dir pkgs; do
+		steward::note go "${dir/#\!global/global}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
 			for pkg in $pkgs; do go install "$pkg"; done;
@@ -843,9 +937,16 @@ function steward:eager() {
 }
 
 function steward::apply:eager() {
-	for script in /tmp/steward/eager-*.sh; do
+	local scripts=(/tmp/steward/eager-*.sh);
+	[[ ${#scripts[@]} -eq 0 ]] && return 0;
+	steward::say "eager";
+
+	local script label;
+	for script in "${scripts[@]}"; do
+		label="${script##*/eager-}"; label="${label%.sh}";
+		steward::note eager "$label";
 		# shellcheck source=/dev/null
-		source "$script" || { echo "ERROR: $script" >&2; exit 1; };
+		source "$script";
 	done
 }
 
@@ -880,9 +981,16 @@ function steward::apply:hook() {
 	local dir;   dir="$1";   shift;
 	local stage; stage="$1"; shift;
 
-	for script in /tmp/steward/hook-"${dir}"-"${stage}"-*.sh; do
+	local scripts=(/tmp/steward/hook-"${dir}"-"${stage}"-*.sh);
+	[[ ${#scripts[@]} -eq 0 ]] && return 0;
+	steward::say "hook $dir $stage";
+
+	local script label;
+	for script in "${scripts[@]}"; do
+		label="${script##*/hook-"${dir}"-"${stage}"-}"; label="${label%.sh}";
+		steward::note hook "$dir $stage $label";
 		# shellcheck source=/dev/null
-		source "$script" || { echo "ERROR: $script" >&2; exit 1; };
+		source "$script";
 	done
 }
 
@@ -906,9 +1014,16 @@ function steward:defer() {
 }
 
 function steward::apply:defer() {
-	for script in /tmp/steward/defer-*.sh; do
+	local scripts=(/tmp/steward/defer-*.sh);
+	[[ ${#scripts[@]} -eq 0 ]] && return 0;
+	steward::say "defer";
+
+	local script label;
+	for script in "${scripts[@]}"; do
+		label="${script##*/defer-}"; label="${label%.sh}";
+		steward::note defer "$label";
 		# shellcheck source=/dev/null
-		source "$script" || { echo "ERROR: $script" >&2; exit 1; };
+		source "$script";
 	done
 }
 
@@ -961,6 +1076,8 @@ function steward:in-dev() {
 #
 
 function steward::apply:prereqs() {
+	steward::say "prereqs";
+
 	mkdir -p /var/cache/steward;
 
 	# Fresh Docker images or apt clean leave this directory missing or empty — force an update
@@ -983,6 +1100,7 @@ function steward::containerized() {
 
 function steward::apply:clean-up() {
 	steward::containerized || return 0;
+	steward::say "clean-up";
 
 	if [[ -f /tmp/steward/apt-temp.pkgs || -f /tmp/steward/apt-temp-try.pkgs ]]; then
 		touch /tmp/steward/apt.pkgs /tmp/steward/apt-try.pkgs \

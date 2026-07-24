@@ -20,6 +20,7 @@ chmod +x /usr/local/bin/steward
 |-------------------|-----------------------------------------------------------------------------------------------------------|
 | `[-f\|--force]`   | Force -- skip all guard checks (treat every guard as passed).                                             |
 | `[-d\|--dry-run]` | Dry run -- read the Stewardfiles, check the syntax & parameters, display what commands would be executed. |
+| `[-q\|--quiet]`   | Quiet -- suppress progress output on stderr.                                                              |
 | `[-h\|--help]`    | Prints out the usage guide.                                                                               |
 | `[-n\|--namespace]`             | Namespace (keyword prefix).                                                                                   |
 | `[-t\|--task]`                  | Run only the specified task (function name) from the Stewardfile.                                             |

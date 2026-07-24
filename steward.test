@@ -1067,7 +1067,9 @@ test:include:local-file() {
 
 test:include:missing-file() {
 	reset;
-	steward:include /nonexistent/file 2>/dev/null && return 1;
+	# subshell: steward:include exits the process on failure (see steward:include), so
+	# isolate that exit from this test's own return-code flow.
+	( steward:include /nonexistent/file ) 2>/dev/null && return 1;
 	return 0;
 }
 
@@ -1447,6 +1449,76 @@ test:cli:sourced-exports-without-running() {
 	[[ "$out" == "EXPORTED" ]] || return 1;
 }
 
+# Progress output and failure diagnostics
+#------------------------------------------------------------------------------
+
+test:progress:banner-appears-with-work() {
+	reset;
+	printf 'true\n' > /tmp/steward/eager-00-a.sh;
+	local out; out=$( steward::apply:eager 2>&1 ) || return 1;
+	[[ "$out" == *"==> eager"* ]] || return 1;
+}
+
+test:progress:banner-absent-without-work() {
+	reset;
+	local out; out=$( steward::apply:eager 2>&1 ) || return 1;
+	[[ -z "$out" ]] || return 1;
+}
+
+test:progress:guard-skip-names-task-and-kind() {
+	reset;
+	local tmpfile; tmpfile=$(mktemp);
+	echo 'alpha() { guard --file /etc/hostname; apt should-not-run; }' > "$tmpfile";
+	local err;
+	err=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run "$tmpfile") 2>&1 >/dev/null ) || { rm -f "$tmpfile"; return 1; };
+	rm -f "$tmpfile";
+	[[ "$err" == *"skip    alpha (guard: file /etc/hostname)"* ]] || return 1;
+}
+
+test:progress:task-line-names-a-ran-task() {
+	reset;
+	local tmpfile; tmpfile=$(mktemp);
+	echo 'alpha() { apt should-run; }' > "$tmpfile";
+	local err;
+	err=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run "$tmpfile") 2>&1 >/dev/null ) || { rm -f "$tmpfile"; return 1; };
+	rm -f "$tmpfile";
+	[[ "$err" == *"task    alpha"* ]] || return 1;
+}
+
+test:progress:quiet-suppresses-progress() {
+	reset;
+	local err;
+	err=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run --quiet <<<"steward:apt pkg-quiet") 2>&1 >/dev/null );
+	[[ -z "$err" ]] || return 1;
+}
+
+test:progress:stdout-stays-clean-on-dry-run() {
+	reset;
+	local out;
+	out=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run <<<"steward:apt pkg-clean-stdout") 2>/dev/null );
+	[[ "$out" != *"include"* && "$out" != *"task"* ]] || return 1;
+	[[ "$out" == *"pkg-clean-stdout"* ]] || return 1;
+}
+
+test:progress:include-missing-file-names-the-path() {
+	reset;
+	local err rc;
+	err=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run /nonexistent/Stewardfile-xyz) 2>&1 >/dev/null ) && rc=0 || rc=$?;
+	[[ $rc -ne 0 ]] || return 1;
+	[[ "$err" == *"steward: include /nonexistent/Stewardfile-xyz failed:"* ]] || return 1;
+}
+
+test:progress:task-failure-names-the-task-and-command() {
+	reset;
+	local tmpfile; tmpfile=$(mktemp);
+	echo 'boom() { false; }' > "$tmpfile";
+	local err rc;
+	err=$( (cd "$SRC_DIR" && "$STEWARD" --dry-run "$tmpfile") 2>&1 >/dev/null ) && rc=0 || rc=$?;
+	rm -f "$tmpfile";
+	[[ $rc -ne 0 ]] || return 1;
+	[[ "$err" == *"steward: boom failed: false"* ]] || return 1;
+}
+
 # steward::apply package-manager command shapes
 #------------------------------------------------------------------------------
 
@@ -1614,11 +1686,16 @@ test:apply:eager:runs-in-ord-order() {
 
 test:apply:eager:aborts-on-failure() {
 	reset;
-	printf '%s\n' "false" > /tmp/steward/eager-00-boom.sh;
 	local out rc;
-	out=$( steward::apply:eager 2>&1 ) && rc=0 || rc=$?;
+	# bash-test's own t() wraps this test in a && list, which exempts every
+	# nested command -- including this one -- from the ERR trap; only a real
+	# process boundary (bash -c) restores it, so re-source steward there.
+	set +e;
+	out=$(bash -c 'cd "$1" && source ./steward >/dev/null 2>&1; printf "false\n" > /tmp/steward/eager-00-boom.sh; steward::apply:eager' _ "$SRC_DIR" 2>&1);
+	rc=$?;
+	set -e;
 	[[ $rc -eq 1 ]] || return 1;
-	[[ "$out" == *"ERROR: /tmp/steward/eager-00-boom.sh"* ]] || return 1;
+	[[ "$out" == *"steward: eager failed: false"* ]] || return 1;
 }
 
 test:apply:eager:noop-without-scripts() {
@@ -1636,11 +1713,16 @@ test:apply:defer:runs-in-ord-order() {
 
 test:apply:defer:aborts-on-failure() {
 	reset;
-	printf '%s\n' "false" > /tmp/steward/defer-00-boom.sh;
 	local out rc;
-	out=$( steward::apply:defer 2>&1 ) && rc=0 || rc=$?;
+	# bash-test's own t() wraps this test in a && list, which exempts every
+	# nested command -- including this one -- from the ERR trap; only a real
+	# process boundary (bash -c) restores it, so re-source steward there.
+	set +e;
+	out=$(bash -c 'cd "$1" && source ./steward >/dev/null 2>&1; printf "false\n" > /tmp/steward/defer-00-boom.sh; steward::apply:defer' _ "$SRC_DIR" 2>&1);
+	rc=$?;
+	set -e;
 	[[ $rc -eq 1 ]] || return 1;
-	[[ "$out" == *"ERROR: /tmp/steward/defer-00-boom.sh"* ]] || return 1;
+	[[ "$out" == *"steward: defer failed: false"* ]] || return 1;
 }
 
 test:apply:hook:runs-matching-stage-only() {
@@ -1664,11 +1746,16 @@ test:apply:hook:runs-in-ord-order() {
 
 test:apply:hook:aborts-on-failure() {
 	reset;
-	printf '%s\n' "false" > /tmp/steward/hook-before-apt-00-boom.sh;
 	local out rc;
-	out=$( steward::apply:hook before apt 2>&1 ) && rc=0 || rc=$?;
+	# bash-test's own t() wraps this test in a && list, which exempts every
+	# nested command -- including this one -- from the ERR trap; only a real
+	# process boundary (bash -c) restores it, so re-source steward there.
+	set +e;
+	out=$(bash -c 'cd "$1" && source ./steward >/dev/null 2>&1; printf "false\n" > /tmp/steward/hook-before-apt-00-boom.sh; steward::apply:hook before apt' _ "$SRC_DIR" 2>&1);
+	rc=$?;
+	set -e;
 	[[ $rc -eq 1 ]] || return 1;
-	[[ "$out" == *"ERROR: /tmp/steward/hook-before-apt-00-boom.sh"* ]] || return 1;
+	[[ "$out" == *"steward: hook failed: false"* ]] || return 1;
 }
 
 test:apply:hook:noop-without-scripts() {
@@ -2248,6 +2335,21 @@ sourced       | source ./steward          | exports, does not run | $(t cli:sour
 
 ---
 
+## Progress output and failure diagnostics
+
+Scenario        | Invocation                                | Expected                        | ✓/✗
+----------------|--------------------------------------------|--------------------------------|----
+banner-shown    | apply:eager (scripts present)             | "==> eager" banner emitted      | $(t progress:banner-appears-with-work)
+banner-hidden   | apply:eager (no scripts)                  | no banner, no-op                | $(t progress:banner-absent-without-work)
+guard-skip-line | task with guard --file (satisfied)        | "skip <task> (guard: ...)" line | $(t progress:guard-skip-names-task-and-kind)
+task-line       | task with a keyword call                  | "task <name>" line              | $(t progress:task-line-names-a-ran-task)
+quiet-flag      | steward --dry-run --quiet                 | no progress output on stderr    | $(t progress:quiet-suppresses-progress)
+clean-stdout    | steward --dry-run                         | stdout carries only dry-run output | $(t progress:stdout-stays-clean-on-dry-run)
+include-missing | steward --dry-run /nonexistent            | "steward: include ... failed:"  | $(t progress:include-missing-file-names-the-path)
+task-failure    | task that fails                           | "steward: <name> failed: <cmd>" | $(t progress:task-failure-names-the-task-and-command)
+
+---
+
 ## steward::apply package managers
 
 Scenario         | Invocation                       | Expected                              | ✓/✗
@@ -2289,13 +2391,13 @@ no-kubernetes   | apply:helm (kubectl always fails)  | times out, no helm upgrad
 Scenario        | Invocation                          | Expected                          | ✓/✗
 ----------------|-------------------------------------|-----------------------------------|----
 eager-order     | eager-10-a.sh, eager-50-b.sh        | executed in ord order             | $(t apply:eager:runs-in-ord-order)
-eager-failure   | eager script exits non-zero         | ERROR on stderr, exit 1           | $(t apply:eager:aborts-on-failure)
+eager-failure   | eager script exits non-zero         | labelled failure on stderr, exit 1| $(t apply:eager:aborts-on-failure)
 eager-empty     | no eager scripts                    | no-op, returns 0                  | $(t apply:eager:noop-without-scripts)
 defer-order     | defer-10-a.sh, defer-50-b.sh        | executed in ord order             | $(t apply:defer:runs-in-ord-order)
-defer-failure   | defer script exits non-zero         | ERROR on stderr, exit 1           | $(t apply:defer:aborts-on-failure)
+defer-failure   | defer script exits non-zero         | labelled failure on stderr, exit 1| $(t apply:defer:aborts-on-failure)
 hook-stage      | before-apt, after-apt, before-npm   | only the named stage runs         | $(t apply:hook:runs-matching-stage-only)
 hook-order      | hook-before-apt-10 / -50            | executed in ord order             | $(t apply:hook:runs-in-ord-order)
-hook-failure    | hook script exits non-zero          | ERROR on stderr, exit 1           | $(t apply:hook:aborts-on-failure)
+hook-failure    | hook script exits non-zero          | labelled failure on stderr, exit 1| $(t apply:hook:aborts-on-failure)
 hook-empty      | no hook scripts for stage           | no-op, returns 0                  | $(t apply:hook:noop-without-scripts)
 
 ---
