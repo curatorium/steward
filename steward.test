@@ -40,7 +40,7 @@ test:key:valid() {
 	reset;
 	steward:key docker https://download.docker.com/linux/ubuntu/gpg || return 1;
 	[[ -f /tmp/steward/key.lst ]] || return 1;
-	grep -qP "^docker\thttps://download.docker.com" /tmp/steward/key.lst || return 1;
+	grep -qP "^docker${_SEP}https://download.docker.com" /tmp/steward/key.lst || return 1;
 }
 
 test:key:missing-name() {
@@ -69,7 +69,7 @@ test:key:non-http-url() {
 test:src:valid-full() {
 	reset;
 	steward:src docker https://download.docker.com/linux/ubuntu jammy stable || return 1;
-	grep -qxP '^https://download\.docker\.com/linux/ubuntu\tdocker\t\[signed-by=/usr/share/keyrings/docker\.gpg\]\tjammy\tstable$' /tmp/steward/src.lst || return 1;
+	grep -qxP "^\[signed-by=/usr/share/keyrings/docker\.gpg\]${_SEP}docker${_SEP}https://download\.docker\.com/linux/ubuntu${_SEP}jammy${_SEP}stable$" /tmp/steward/src.lst || return 1;
 }
 
 test:src:valid-deb-url() {
@@ -82,7 +82,7 @@ test:src:valid-deb-url() {
 test:src:no-key-flag() {
 	reset;
 	steward:src --no-key ppa https://ppa.example.com jammy main || return 1;
-	grep -qxF $'https://ppa.example.com\tppa\t\tjammy\tmain' /tmp/steward/src.lst || return 1;
+	grep -qxF "${_SEP}ppa${_SEP}https://ppa.example.com${_SEP}jammy${_SEP}main" /tmp/steward/src.lst || return 1;
 }
 
 test:src:minimal-repo() {
@@ -101,7 +101,7 @@ test:src:missing-name() {
 test:src:multiple-components() {
 	reset;
 	steward:src myrepo https://repo.example.com jammy main universe restricted || return 1;
-	grep -qP "\tjammy\tmain universe restricted$" /tmp/steward/src.lst || return 1;
+	grep -qP "${_SEP}jammy${_SEP}main universe restricted$" /tmp/steward/src.lst || return 1;
 }
 
 test:src:signed-by-names-the-keyring() {
@@ -178,7 +178,7 @@ test:deb:try-flag() {
 	reset;
 	steward:deb --try https://example.com/package.deb || return 1;
 	grep -q "example.com" /tmp/steward/deb.pkgs || return 1;
-	grep -qP "\ttrue$" /tmp/steward/deb.pkgs || return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/deb.pkgs || return 1;
 	grep -q "/var/cache/steward/" /tmp/steward/apt-try.pkgs || return 1;
 }
 
@@ -194,7 +194,7 @@ test:deb:temp-flag() {
 test:deb:try-temp-combo() {
 	reset;
 	steward:deb --try --temp https://example.com/package.deb || return 1;
-	grep -qP "\ttrue$" /tmp/steward/deb.pkgs || return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/deb.pkgs || return 1;
 	grep -q "/var/cache/steward/" /tmp/steward/apt-temp-try.pkgs || return 1;
 	grep -q "/var/cache/steward/" /tmp/steward/apt-try.pkgs 2>/dev/null && return 1;
 	return 0;
@@ -215,7 +215,7 @@ test:deb:invalid-url() {
 test:deb:url-slugified-into-filename() {
 	reset;
 	steward:deb "https://example.com/pool/main/pkg_1.0~beta+1_amd64.deb" || return 1;
-	grep -qP "\thttps-example.com-pool-main-pkg_1.0-beta-1_amd64.deb\t" /tmp/steward/deb.pkgs || return 1;
+	grep -qP "${_SEP}https-example.com-pool-main-pkg_1.0-beta-1_amd64.deb${_SEP}" /tmp/steward/deb.pkgs || return 1;
 	grep -qF "/var/cache/steward/https-example.com-pool-main-pkg_1.0-beta-1_amd64.deb" /tmp/steward/apt.pkgs || return 1;
 }
 
@@ -226,7 +226,7 @@ test:bin:valid() {
 	reset;
 	steward:bin jq https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64 || return 1;
 	[[ -f /tmp/steward/bin.pkgs ]] || return 1;
-	grep -qP "^jq\thttps://github.com" /tmp/steward/bin.pkgs || return 1;
+	grep -qP "^jq${_SEP}https://github.com" /tmp/steward/bin.pkgs || return 1;
 }
 
 test:bin:missing-name() {
@@ -254,19 +254,19 @@ test:tar:valid() {
 	reset;
 	steward:tar mytool path/to/bin https://example.com/tool.tgz || return 1;
 	[[ -f /tmp/steward/tar.pkgs ]] || return 1;
-	grep -qP "^mytool\tpath/to/bin\thttps://example.com" /tmp/steward/tar.pkgs || return 1;
+	grep -qP "^mytool${_SEP}path/to/bin${_SEP}https://example.com" /tmp/steward/tar.pkgs || return 1;
 }
 
 test:tar:keep-flag() {
 	reset;
 	steward:tar --keep mytool path/to/bin https://example.com/tool.tgz || return 1;
-	grep -qP "\ttrue$" /tmp/steward/tar.pkgs || return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/tar.pkgs || return 1;
 }
 
 test:tar:no-keep-by-default() {
 	reset;
 	steward:tar mytool path/to/bin https://example.com/tool.tgz || return 1;
-	grep -qP "\ttrue$" /tmp/steward/tar.pkgs && return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/tar.pkgs && return 1;
 	return 0;
 }
 
@@ -295,19 +295,19 @@ test:zip:valid() {
 	reset;
 	steward:zip mytool path/to/bin https://example.com/tool.zip || return 1;
 	[[ -f /tmp/steward/zip.pkgs ]] || return 1;
-	grep -qP "^mytool\tpath/to/bin\thttps://example.com" /tmp/steward/zip.pkgs || return 1;
+	grep -qP "^mytool${_SEP}path/to/bin${_SEP}https://example.com" /tmp/steward/zip.pkgs || return 1;
 }
 
 test:zip:keep-flag() {
 	reset;
 	steward:zip --keep mytool path/to/bin https://example.com/tool.zip || return 1;
-	grep -qP "\ttrue$" /tmp/steward/zip.pkgs || return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/zip.pkgs || return 1;
 }
 
 test:zip:no-keep-by-default() {
 	reset;
 	steward:zip mytool path/to/bin https://example.com/tool.zip || return 1;
-	grep -qP "\ttrue$" /tmp/steward/zip.pkgs && return 1;
+	grep -qP "${_SEP}true$" /tmp/steward/zip.pkgs && return 1;
 	return 0;
 }
 
@@ -342,14 +342,14 @@ test:ext:with-shell() {
 	reset;
 	steward:ext https://get.docker.com sh || return 1;
 	generated "get.docker.com" || return 1;
-	grep -qP "\tsh\t" /tmp/steward/ext.pkgs || grep -qP "\tsh$" /tmp/steward/ext.pkgs || return 1;
+	grep -qP "${_SEP}sh${_SEP}" /tmp/steward/ext.pkgs || grep -qP "${_SEP}sh$" /tmp/steward/ext.pkgs || return 1;
 }
 
 test:ext:with-args() {
 	reset;
 	steward:ext https://getcomposer.org/installer php -- --2 --install-dir=/usr/local/bin || return 1;
 	grep -q "getcomposer.org" /tmp/steward/ext.pkgs || return 1;
-	grep -qP "\tphp\t" /tmp/steward/ext.pkgs || return 1;
+	grep -qP "${_SEP}php${_SEP}" /tmp/steward/ext.pkgs || return 1;
 	grep -q "\-\-install-dir=/usr/local/bin" /tmp/steward/ext.pkgs || return 1;
 }
 
@@ -362,7 +362,7 @@ test:ext:missing-url() {
 test:ext:defaults-to-bash() {
 	reset;
 	steward:ext https://get.docker.com || return 1;
-	grep -qP "^https://get.docker.com\tbash\t" /tmp/steward/ext.pkgs || return 1;
+	grep -qP "^https://get.docker.com${_SEP}bash${_SEP}" /tmp/steward/ext.pkgs || return 1;
 }
 
 # steward:npm Tests
@@ -371,20 +371,20 @@ test:ext:defaults-to-bash() {
 test:npm:valid() {
 	reset;
 	steward:npm yarn || return 1;
-	grep -qP "^!global\tyarn$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^!global${_SEP}yarn$" /tmp/steward/npm.pkgs || return 1;
 }
 
 test:npm:versioned() {
 	reset;
 	steward:npm yarn@1.22.0 || return 1;
-	grep -qP "^!global\tyarn@1.22.0$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^!global${_SEP}yarn@1.22.0$" /tmp/steward/npm.pkgs || return 1;
 }
 
 test:npm:batched() {
 	reset;
 	steward:npm yarn || return 1;
 	steward:npm typescript || return 1;
-	grep -qP "^!global\t.*yarn.*typescript" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^!global${_SEP}.*yarn.*typescript" /tmp/steward/npm.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/npm.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -412,21 +412,21 @@ test:npm:prereq-skipped-when-present() {
 test:npm:local-dir() {
 	reset;
 	steward:npm --dir /app || return 1;
-	grep -qP "^/app\t$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^/app${_SEP}$" /tmp/steward/npm.pkgs || return 1;
 }
 
 test:npm:local-dir-with-name() {
 	reset;
 	steward:npm --dir /app express || return 1;
-	grep -qP "^/app\texpress$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^/app${_SEP}express$" /tmp/steward/npm.pkgs || return 1;
 }
 
 test:npm:separate-dirs-stay-separate() {
 	reset;
 	steward:npm --dir /app-a express || return 1;
 	steward:npm --dir /app-b react || return 1;
-	grep -qP "^/app-a\texpress$" /tmp/steward/npm.pkgs || return 1;
-	grep -qP "^/app-b\treact$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^/app-a${_SEP}express$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^/app-b${_SEP}react$" /tmp/steward/npm.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/npm.pkgs) -eq 2 ]] || return 1;
 }
 
@@ -434,7 +434,7 @@ test:npm:same-dir-batched() {
 	reset;
 	steward:npm --dir /app express || return 1;
 	steward:npm --dir /app react || return 1;
-	grep -qP "^/app\texpress react$" /tmp/steward/npm.pkgs || return 1;
+	grep -qP "^/app${_SEP}express react$" /tmp/steward/npm.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/npm.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -450,7 +450,7 @@ test:npm:missing-name() {
 test:composer:valid() {
 	reset;
 	steward:composer laravel/installer || return 1;
-	grep -qP "^!global\tlaravel/installer$" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^!global${_SEP}laravel/installer$" /tmp/steward/composer.pkgs || return 1;
 	# Hide php so prereqs are generated (apt.pkgs + ext.pkgs)
 	PATH= steward::prereq:composer || return 1;
 	grep -q "php.*-cli" /tmp/steward/apt.pkgs || return 1;
@@ -460,14 +460,14 @@ test:composer:valid() {
 test:composer:versioned() {
 	reset;
 	steward:composer laravel/installer@^4.0 || return 1;
-	grep -qP "^!global\tlaravel/installer@\^4\.0$" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^!global${_SEP}laravel/installer@\^4\.0$" /tmp/steward/composer.pkgs || return 1;
 }
 
 test:composer:batched() {
 	reset;
 	steward:composer laravel/installer || return 1;
 	steward:composer phpstan/phpstan || return 1;
-	grep -qP "^!global\t.*laravel/installer.*phpstan/phpstan" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^!global${_SEP}.*laravel/installer.*phpstan/phpstan" /tmp/steward/composer.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/composer.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -483,13 +483,13 @@ test:composer:not-generated-if-unused() {
 test:composer:local-dir() {
 	reset;
 	steward:composer --dir /app || return 1;
-	grep -qP "^/app\t$" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^/app${_SEP}$" /tmp/steward/composer.pkgs || return 1;
 }
 
 test:composer:local-dir-with-name() {
 	reset;
 	steward:composer --dir /app laravel/installer || return 1;
-	grep -qP "^/app\tlaravel/installer$" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^/app${_SEP}laravel/installer$" /tmp/steward/composer.pkgs || return 1;
 }
 
 test:composer:separate-dirs-stay-separate() {
@@ -503,7 +503,7 @@ test:composer:same-dir-batched() {
 	reset;
 	steward:composer --dir /app laravel/installer || return 1;
 	steward:composer --dir /app phpstan/phpstan || return 1;
-	grep -qP "^/app\tlaravel/installer phpstan/phpstan$" /tmp/steward/composer.pkgs || return 1;
+	grep -qP "^/app${_SEP}laravel/installer phpstan/phpstan$" /tmp/steward/composer.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/composer.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -520,27 +520,27 @@ test:helm:valid() {
 	reset;
 	steward:helm default/my-nginx bitnami/nginx || return 1;
 	[[ -f /tmp/steward/helm.pkgs ]] || return 1;
-	grep -qP "^my-nginx\tbitnami/nginx\tdefault\t-\t60\t$" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "^my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}$" /tmp/steward/helm.pkgs || return 1;
 }
 
 test:helm:with-namespace() {
 	reset;
 	steward:helm production/my-nginx bitnami/nginx || return 1;
 	grep -q "my-nginx" /tmp/steward/helm.pkgs || return 1;
-	grep -qP "\tproduction\t" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "${_SEP}production${_SEP}" /tmp/steward/helm.pkgs || return 1;
 }
 
 test:helm:with-version() {
 	reset;
 	steward:helm default/my-nginx bitnami/nginx@1.2.3 || return 1;
 	grep -q "bitnami/nginx" /tmp/steward/helm.pkgs || return 1;
-	grep -qP "\t1\.2\.3\t" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "${_SEP}1\.2\.3${_SEP}" /tmp/steward/helm.pkgs || return 1;
 }
 
 test:helm:with-timeout() {
 	reset;
 	steward:helm default/my-nginx bitnami/nginx --timeout 120 || return 1;
-	grep -qP "\t120\t" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "${_SEP}120${_SEP}" /tmp/steward/helm.pkgs || return 1;
 }
 
 test:helm:with-values-stdin() {
@@ -554,7 +554,7 @@ test:helm:with-values-stdin() {
 test:helm:with-repo() {
 	reset;
 	steward:helm default/my-nginx bitnami/nginx https://charts.bitnami.com/bitnami || return 1;
-	grep -qP "^bitnami\thttps://charts.bitnami.com/bitnami$" /tmp/steward/helm.lst || return 1;
+	grep -qP "^bitnami${_SEP}https://charts.bitnami.com/bitnami$" /tmp/steward/helm.lst || return 1;
 	[[ -f /tmp/steward/helm.pkgs ]] || return 1;
 }
 
@@ -567,7 +567,7 @@ test:helm:repo-dedup() {
 	( cd "$SRC_DIR" && "$STEWARD" --dry-run "$sf" ) >/dev/null 2>&1;
 	local rc=$?; rm -f "$sf";
 	[[ $rc -eq 0 ]] || return 1;
-	[[ $(grep -cx $'bitnami\thttps://charts.bitnami.com/bitnami' /tmp/steward/helm.lst) -eq 1 ]] || return 1;
+	[[ $(grep -cx "bitnami${_SEP}https://charts.bitnami.com/bitnami" /tmp/steward/helm.lst) -eq 1 ]] || return 1;
 	[[ $(wc -l < /tmp/steward/helm.lst) -eq 1 ]] || return 1;
 }
 
@@ -580,8 +580,8 @@ test:helm:guard-once() {
 	( cd "$SRC_DIR" && "$STEWARD" --dry-run "$sf" ) >/dev/null 2>&1;
 	local rc=$?; rm -f "$sf";
 	[[ $rc -eq 0 ]] || return 1;
-	grep -qP "^yes\t" /tmp/steward/helm.pkgs || return 1;
-	grep -qP "^nope\t" /tmp/steward/helm.pkgs && return 1;
+	grep -qP "^yes${_SEP}" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "^nope${_SEP}" /tmp/steward/helm.pkgs && return 1;
 	return 0;
 }
 
@@ -616,13 +616,13 @@ test:helm:empty-stdin-leaves-no-values() {
 	reset;
 	steward:helm default/my-nginx bitnami/nginx < /dev/null || return 1;
 	[[ ! -f /tmp/steward/helm.my-nginx.yml ]] || return 1;
-	grep -qP "\t60\t$" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "${_SEP}60${_SEP}$" /tmp/steward/helm.pkgs || return 1;
 }
 
 test:helm:version-and-timeout-together() {
 	reset;
 	steward:helm prod/my-nginx bitnami/nginx@1.2.3 --timeout 300 || return 1;
-	grep -qP "^my-nginx\tbitnami/nginx\tprod\t1\.2\.3\t300\t$" /tmp/steward/helm.pkgs || return 1;
+	grep -qP "^my-nginx${_SEP}bitnami/nginx${_SEP}prod${_SEP}1\.2\.3${_SEP}300${_SEP}$" /tmp/steward/helm.pkgs || return 1;
 }
 
 # steward:pip Tests
@@ -631,20 +631,20 @@ test:helm:version-and-timeout-together() {
 test:pip:valid() {
 	reset;
 	steward:pip flask || return 1;
-	grep -qP "^!global\tflask$" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^!global${_SEP}flask$" /tmp/steward/pip.pkgs || return 1;
 }
 
 test:pip:versioned() {
 	reset;
 	steward:pip flask@3.0.0 || return 1;
-	grep -qP "^!global\tflask@3\.0\.0$" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^!global${_SEP}flask@3\.0\.0$" /tmp/steward/pip.pkgs || return 1;
 }
 
 test:pip:batched() {
 	reset;
 	steward:pip flask || return 1;
 	steward:pip requests || return 1;
-	grep -qP "^!global\t.*flask.*requests" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^!global${_SEP}.*flask.*requests" /tmp/steward/pip.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/pip.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -660,13 +660,13 @@ test:pip:not-generated-if-unused() {
 test:pip:local-dir() {
 	reset;
 	steward:pip --dir /app || return 1;
-	grep -qP "^/app\t$" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^/app${_SEP}$" /tmp/steward/pip.pkgs || return 1;
 }
 
 test:pip:local-dir-with-name() {
 	reset;
 	steward:pip --dir /app flask || return 1;
-	grep -qP "^/app\tflask$" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^/app${_SEP}flask$" /tmp/steward/pip.pkgs || return 1;
 }
 
 test:pip:separate-dirs-stay-separate() {
@@ -680,7 +680,7 @@ test:pip:same-dir-batched() {
 	reset;
 	steward:pip --dir /app flask || return 1;
 	steward:pip --dir /app requests || return 1;
-	grep -qP "^/app\tflask requests$" /tmp/steward/pip.pkgs || return 1;
+	grep -qP "^/app${_SEP}flask requests$" /tmp/steward/pip.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/pip.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -696,13 +696,13 @@ test:pip:missing-name() {
 test:go:valid() {
 	reset;
 	steward:go golang.org/x/tools/gopls || return 1;
-	grep -qP "^!global\tgolang.org/x/tools/gopls@latest$" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^!global${_SEP}golang.org/x/tools/gopls@latest$" /tmp/steward/go.pkgs || return 1;
 }
 
 test:go:versioned() {
 	reset;
 	steward:go golang.org/x/tools/gopls@v0.15.0 || return 1;
-	grep -qP "^!global\tgolang.org/x/tools/gopls@v0\.15\.0$" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^!global${_SEP}golang.org/x/tools/gopls@v0\.15\.0$" /tmp/steward/go.pkgs || return 1;
 	! grep -q "@latest" /tmp/steward/go.pkgs || return 1;
 }
 
@@ -710,7 +710,7 @@ test:go:batched() {
 	reset;
 	steward:go golang.org/x/tools/gopls || return 1;
 	steward:go github.com/golangci/golangci-lint/cmd/golangci-lint || return 1;
-	grep -qP "^!global\t.*gopls@latest.*golangci-lint@latest" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^!global${_SEP}.*gopls@latest.*golangci-lint@latest" /tmp/steward/go.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/go.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -726,13 +726,13 @@ test:go:not-generated-if-unused() {
 test:go:local-dir() {
 	reset;
 	steward:go --dir /app || return 1;
-	grep -qP "^/app\t$" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^/app${_SEP}$" /tmp/steward/go.pkgs || return 1;
 }
 
 test:go:local-dir-with-name() {
 	reset;
 	steward:go --dir /app github.com/some/pkg || return 1;
-	grep -qP "^/app\tgithub.com/some/pkg@latest$" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^/app${_SEP}github.com/some/pkg@latest$" /tmp/steward/go.pkgs || return 1;
 }
 
 test:go:separate-dirs-stay-separate() {
@@ -746,7 +746,7 @@ test:go:same-dir-batched() {
 	reset;
 	steward:go --dir /app github.com/some/a || return 1;
 	steward:go --dir /app github.com/some/b || return 1;
-	grep -qP "^/app\tgithub.com/some/a@latest github.com/some/b@latest$" /tmp/steward/go.pkgs || return 1;
+	grep -qP "^/app${_SEP}github.com/some/a@latest github.com/some/b@latest$" /tmp/steward/go.pkgs || return 1;
 	[[ $(wc -l < /tmp/steward/go.pkgs) -eq 1 ]] || return 1;
 }
 
@@ -769,49 +769,49 @@ chown:stub() {
 }
 
 test:chown:npm:without-sudo-user() {
-	reset; printf '!global\tyarn\n' > /tmp/steward/npm.pkgs;
+	reset; printf '%s\n' "!global${_SEP}yarn" > /tmp/steward/npm.pkgs;
 	( chown:stub; unset SUDO_USER; steward::apply:npm; ) || return 1;
 	[[ ! -e /tmp/steward/chown.log ]] || return 1;
 }
 
 test:chown:npm:with-sudo-user() {
-	reset; printf '!global\tyarn\n' > /tmp/steward/npm.pkgs;
+	reset; printf '%s\n' "!global${_SEP}yarn" > /tmp/steward/npm.pkgs;
 	( chown:stub; SUDO_USER=someone; steward::apply:npm; ) || return 1;
 	grep -q "^CHOWN -R someone /tmp/steward/fake$" /tmp/steward/chown.log || return 1;
 }
 
 test:chown:pip:without-sudo-user() {
-	reset; printf '!global\tflask\n' > /tmp/steward/pip.pkgs;
+	reset; printf '%s\n' "!global${_SEP}flask" > /tmp/steward/pip.pkgs;
 	( chown:stub; unset SUDO_USER; steward::apply:pip; ) || return 1;
 	[[ ! -e /tmp/steward/chown.log ]] || return 1;
 }
 
 test:chown:pip:with-sudo-user() {
-	reset; printf '!global\tflask\n' > /tmp/steward/pip.pkgs;
+	reset; printf '%s\n' "!global${_SEP}flask" > /tmp/steward/pip.pkgs;
 	( chown:stub; SUDO_USER=someone; steward::apply:pip; ) || return 1;
 	grep -q "^CHOWN -R someone /tmp/steward/fake$" /tmp/steward/chown.log || return 1;
 }
 
 test:chown:go:without-sudo-user() {
-	reset; printf '!global\tgithub.com/some/pkg@latest\n' > /tmp/steward/go.pkgs;
+	reset; printf '%s\n' "!global${_SEP}github.com/some/pkg@latest" > /tmp/steward/go.pkgs;
 	( chown:stub; unset SUDO_USER; steward::apply:go; ) || return 1;
 	[[ ! -e /tmp/steward/chown.log ]] || return 1;
 }
 
 test:chown:go:with-sudo-user() {
-	reset; printf '!global\tgithub.com/some/pkg@latest\n' > /tmp/steward/go.pkgs;
+	reset; printf '%s\n' "!global${_SEP}github.com/some/pkg@latest" > /tmp/steward/go.pkgs;
 	( chown:stub; SUDO_USER=someone; steward::apply:go; ) || return 1;
 	grep -q "^CHOWN -R someone /tmp/steward/fake /tmp/steward/fake$" /tmp/steward/chown.log || return 1;
 }
 
 test:chown:composer:without-sudo-user() {
-	reset; printf '!global\tlaravel/installer\n' > /tmp/steward/composer.pkgs;
+	reset; printf '%s\n' "!global${_SEP}laravel/installer" > /tmp/steward/composer.pkgs;
 	( chown:stub; unset SUDO_USER; steward::apply:composer; ) || return 1;
 	[[ ! -e /tmp/steward/chown.log ]] || return 1;
 }
 
 test:chown:composer:with-sudo-user() {
-	reset; printf '!global\tlaravel/installer\n' > /tmp/steward/composer.pkgs;
+	reset; printf '%s\n' "!global${_SEP}laravel/installer" > /tmp/steward/composer.pkgs;
 	# shellcheck disable=SC2034
 	( chown:stub; SUDO_USER=someone; steward::apply:composer; ) || return 1;
 	grep -q "^CHOWN -R someone /tmp/steward/fake /tmp/steward/fake$" /tmp/steward/chown.log || return 1;
@@ -1327,6 +1327,34 @@ STEW
 	grep -q "pkg-beta" /tmp/steward/apt.pkgs || return 1;
 }
 
+test:cli:task-multiple-values-all-run() {
+	reset;
+	local tmpfile=$(mktemp);
+	cat > "$tmpfile" <<'STEW'
+alpha() { steward:apt pkg-alpha; }
+beta()  { steward:apt pkg-beta; }
+gamma() { steward:apt pkg-gamma; }
+STEW
+	(cd "$SRC_DIR" && "$STEWARD" --dry-run --task alpha --task gamma "$tmpfile") >/dev/null 2>&1 || { rm -f "$tmpfile"; return 1; };
+	rm -f "$tmpfile";
+	grep -qx "pkg-alpha" /tmp/steward/apt.pkgs || return 1;
+	grep -qx "pkg-gamma" /tmp/steward/apt.pkgs || return 1;
+	grep -qx "pkg-beta" /tmp/steward/apt.pkgs 2>/dev/null && return 1;
+	return 0;
+}
+
+test:cli:task-unknown-warns-on-stderr() {
+	reset;
+	local tmpfile=$(mktemp);
+	cat > "$tmpfile" <<'STEW'
+alpha() { steward:apt pkg-alpha; }
+STEW
+	local err;
+	err=$(cd "$SRC_DIR" && "$STEWARD" --dry-run --task alpha --task nope "$tmpfile" 2>&1 1>/dev/null);
+	rm -f "$tmpfile";
+	[[ "$err" == *"nope"* ]] || return 1;
+}
+
 test:cli:help() {
 	local out rc;
 	out=$(cd "$SRC_DIR" && "$STEWARD" --help 2>&1) && rc=0 || rc=$?;
@@ -1423,61 +1451,61 @@ test:cli:sourced-exports-without-running() {
 #------------------------------------------------------------------------------
 
 test:apply:npm:global-command() {
-	reset; printf '!global\tyarn typescript\n' > /tmp/steward/npm.pkgs;
+	reset; printf '%s\n' "!global${_SEP}yarn typescript" > /tmp/steward/npm.pkgs;
 	( unset SUDO_USER; fake npm; steward::apply:npm; ) || return 1;
 	logged "npm install --global yarn typescript" || return 1;
 }
 
 test:apply:npm:dir-without-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\t\n' "$TEST_DIR/app" > /tmp/steward/npm.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}" > /tmp/steward/npm.pkgs;
 	( unset SUDO_USER; fake npm; steward::apply:npm; ) || return 1;
 	logged "npm install @$TEST_DIR/app" || return 1;
 }
 
 test:apply:npm:dir-with-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\texpress react\n' "$TEST_DIR/app" > /tmp/steward/npm.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}express react" > /tmp/steward/npm.pkgs;
 	( unset SUDO_USER; fake npm; steward::apply:npm; ) || return 1;
 	logged "npm install express react @$TEST_DIR/app" || return 1;
 }
 
 test:apply:composer:global-command() {
-	reset; printf '!global\tlaravel/installer\n' > /tmp/steward/composer.pkgs;
+	reset; printf '%s\n' "!global${_SEP}laravel/installer" > /tmp/steward/composer.pkgs;
 	( unset SUDO_USER; fake composer; steward::apply:composer; ) || return 1;
 	logged "composer global require laravel/installer" || return 1;
 }
 
 test:apply:composer:version-constraint-separator() {
-	reset; printf '!global\tlaravel/installer@^4.0\n' > /tmp/steward/composer.pkgs;
+	reset; printf '%s\n' "!global${_SEP}laravel/installer@^4.0" > /tmp/steward/composer.pkgs;
 	( unset SUDO_USER; fake composer; steward::apply:composer; ) || return 1;
 	logged "composer global require laravel/installer:^4.0" || return 1;
 }
 
 test:apply:composer:dir-without-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\t\n' "$TEST_DIR/app" > /tmp/steward/composer.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}" > /tmp/steward/composer.pkgs;
 	( unset SUDO_USER; fake composer; steward::apply:composer; ) || return 1;
 	logged "composer install @$TEST_DIR/app" || return 1;
 }
 
 test:apply:composer:dir-with-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\tphpstan/phpstan\n' "$TEST_DIR/app" > /tmp/steward/composer.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}phpstan/phpstan" > /tmp/steward/composer.pkgs;
 	( unset SUDO_USER; fake composer; steward::apply:composer; ) || return 1;
 	logged "composer require phpstan/phpstan @$TEST_DIR/app" || return 1;
 }
 
 test:apply:pip:global-command() {
-	reset; printf '!global\tflask\n' > /tmp/steward/pip.pkgs;
+	reset; printf '%s\n' "!global${_SEP}flask" > /tmp/steward/pip.pkgs;
 	( unset SUDO_USER; fake pip3; steward::apply:pip; ) || return 1;
 	logged "pip3 install --break-system-packages flask" || return 1;
 }
 
 test:apply:pip:version-constraint-separator() {
-	reset; printf '!global\tflask@3.0.0\n' > /tmp/steward/pip.pkgs;
+	reset; printf '%s\n' "!global${_SEP}flask@3.0.0" > /tmp/steward/pip.pkgs;
 	( unset SUDO_USER; fake pip3; steward::apply:pip; ) || return 1;
 	logged "pip3 install --break-system-packages flask==3.0.0" || return 1;
 }
 
 test:apply:pip:dir-without-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\t\n' "$TEST_DIR/app" > /tmp/steward/pip.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}" > /tmp/steward/pip.pkgs;
 	fake:at "$TEST_DIR/app/.venv/bin/pip" pip;
 	( unset SUDO_USER; fake python3; steward::apply:pip; ) || return 1;
 	logged "python3 -m venv .venv @$TEST_DIR/app" || return 1;
@@ -1485,27 +1513,27 @@ test:apply:pip:dir-without-packages() {
 }
 
 test:apply:pip:dir-with-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\tflask@3.0.0\n' "$TEST_DIR/app" > /tmp/steward/pip.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}flask@3.0.0" > /tmp/steward/pip.pkgs;
 	fake:at "$TEST_DIR/app/.venv/bin/pip" pip;
 	( unset SUDO_USER; fake python3; steward::apply:pip; ) || return 1;
 	logged "pip install flask==3.0.0 @$TEST_DIR/app" || return 1;
 }
 
 test:apply:go:global-installs-each-package() {
-	reset; printf '!global\tgithub.com/a/a@latest github.com/b/b@v1.2.3\n' > /tmp/steward/go.pkgs;
+	reset; printf '%s\n' "!global${_SEP}github.com/a/a@latest github.com/b/b@v1.2.3" > /tmp/steward/go.pkgs;
 	( unset SUDO_USER; fake go; steward::apply:go; ) || return 1;
 	logged "go install github.com/a/a@latest" || return 1;
 	logged "go install github.com/b/b@v1.2.3" || return 1;
 }
 
 test:apply:go:dir-without-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\t\n' "$TEST_DIR/app" > /tmp/steward/go.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}" > /tmp/steward/go.pkgs;
 	( unset SUDO_USER; fake go; steward::apply:go; ) || return 1;
 	logged "go mod download @$TEST_DIR/app" || return 1;
 }
 
 test:apply:go:dir-with-packages() {
-	reset; mkdir -p "$TEST_DIR/app"; printf '%s\tgithub.com/a/a@latest\n' "$TEST_DIR/app" > /tmp/steward/go.pkgs;
+	reset; mkdir -p "$TEST_DIR/app"; printf '%s\n' "$TEST_DIR/app${_SEP}github.com/a/a@latest" > /tmp/steward/go.pkgs;
 	( unset SUDO_USER; fake go; steward::apply:go; ) || return 1;
 	logged "go get github.com/a/a@latest @$TEST_DIR/app" || return 1;
 }
@@ -1514,34 +1542,34 @@ test:apply:go:dir-with-packages() {
 #------------------------------------------------------------------------------
 
 test:apply:helm:upgrade-defaults() {
-	reset; printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t\n' > /tmp/steward/helm.pkgs;
+	reset; printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "helm upgrade --install my-nginx bitnami/nginx --atomic --wait --timeout 60s --namespace default --create-namespace" || return 1;
 }
 
 test:apply:helm:pinned-version() {
-	reset; printf 'my-nginx\tbitnami/nginx\tdefault\t1.2.3\t60\t\n' > /tmp/steward/helm.pkgs;
+	reset; printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}1.2.3${_SEP}60${_SEP}" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "--version 1.2.3" || return 1;
 }
 
 test:apply:helm:custom-timeout() {
-	reset; printf 'my-nginx\tbitnami/nginx\tdefault\t-\t300\t\n' > /tmp/steward/helm.pkgs;
+	reset; printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}300${_SEP}" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "--timeout 300s" || return 1;
 }
 
 test:apply:helm:values-file() {
 	reset; echo "replicaCount: 3" > /tmp/steward/helm.my-nginx.yml;
-	printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t/tmp/steward/helm.my-nginx.yml\n' > /tmp/steward/helm.pkgs;
+	printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}/tmp/steward/helm.my-nginx.yml" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "--values /tmp/steward/helm.my-nginx.yml" || return 1;
 }
 
 test:apply:helm:adds-and-updates-repos() {
 	reset;
-	printf 'bitnami\thttps://charts.bitnami.com/bitnami\n' > /tmp/steward/helm.lst;
-	printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t\n' > /tmp/steward/helm.pkgs;
+	printf '%s\n' "bitnami${_SEP}https://charts.bitnami.com/bitnami" > /tmp/steward/helm.lst;
+	printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "helm repo add bitnami https://charts.bitnami.com/bitnami" || return 1;
 	logged "helm repo update" || return 1;
@@ -1549,14 +1577,14 @@ test:apply:helm:adds-and-updates-repos() {
 
 test:apply:helm:installs-every-release() {
 	reset;
-	printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t\nmy-redis\tbitnami/redis\tdata\t-\t60\t\n' > /tmp/steward/helm.pkgs;
+	printf "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}\nmy-redis${_SEP}bitnami/redis${_SEP}data${_SEP}-${_SEP}60${_SEP}\n" > /tmp/steward/helm.pkgs;
 	( fake kubectl; fake helm; steward::apply:helm; ) >/dev/null || return 1;
 	logged "--install my-nginx bitnami/nginx" || return 1;
 	logged "--install my-redis bitnami/redis" || return 1;
 }
 
 test:apply:helm:reports-failed-releases() {
-	reset; printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t\n' > /tmp/steward/helm.pkgs;
+	reset; printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}" > /tmp/steward/helm.pkgs;
 	local out rc;
 	out=$( fake kubectl; fake helm 'exit 1'; steward::apply:helm 2>&1 ) && rc=0 || rc=$?;
 	[[ $rc -eq 1 ]] || return 1;
@@ -1564,7 +1592,7 @@ test:apply:helm:reports-failed-releases() {
 }
 
 test:apply:helm:times-out-without-kubernetes() {
-	reset; printf 'my-nginx\tbitnami/nginx\tdefault\t-\t60\t\n' > /tmp/steward/helm.pkgs;
+	reset; printf '%s\n' "my-nginx${_SEP}bitnami/nginx${_SEP}default${_SEP}-${_SEP}60${_SEP}" > /tmp/steward/helm.pkgs;
 	local out rc;
 	out=$( fake sleep; fake kubectl 'exit 1'; fake helm; steward::apply:helm 2>&1 ) && rc=0 || rc=$?;
 	[[ $rc -eq 1 ]] || return 1;
@@ -1578,15 +1606,15 @@ test:apply:helm:times-out-without-kubernetes() {
 
 test:apply:eager:runs-in-ord-order() {
 	reset;
-	printf 'echo second >> "$TEST_DIR/order.log"\n' > /tmp/steward/eager-50-b.sh;
-	printf 'echo first >> "$TEST_DIR/order.log"\n'  > /tmp/steward/eager-10-a.sh;
+	printf '%s\n' "echo second >> "$TEST_DIR/order.log"" > /tmp/steward/eager-50-b.sh;
+	printf '%s\n' "echo first >> "$TEST_DIR/order.log""  > /tmp/steward/eager-10-a.sh;
 	steward::apply:eager || return 1;
 	[[ "$(cat "$TEST_DIR/order.log")" == $'first\nsecond' ]] || return 1;
 }
 
 test:apply:eager:aborts-on-failure() {
 	reset;
-	printf 'false\n' > /tmp/steward/eager-00-boom.sh;
+	printf '%s\n' "false" > /tmp/steward/eager-00-boom.sh;
 	local out rc;
 	out=$( steward::apply:eager 2>&1 ) && rc=0 || rc=$?;
 	[[ $rc -eq 1 ]] || return 1;
@@ -1600,15 +1628,15 @@ test:apply:eager:noop-without-scripts() {
 
 test:apply:defer:runs-in-ord-order() {
 	reset;
-	printf 'echo second >> "$TEST_DIR/order.log"\n' > /tmp/steward/defer-50-b.sh;
-	printf 'echo first >> "$TEST_DIR/order.log"\n'  > /tmp/steward/defer-10-a.sh;
+	printf '%s\n' "echo second >> "$TEST_DIR/order.log"" > /tmp/steward/defer-50-b.sh;
+	printf '%s\n' "echo first >> "$TEST_DIR/order.log""  > /tmp/steward/defer-10-a.sh;
 	steward::apply:defer || return 1;
 	[[ "$(cat "$TEST_DIR/order.log")" == $'first\nsecond' ]] || return 1;
 }
 
 test:apply:defer:aborts-on-failure() {
 	reset;
-	printf 'false\n' > /tmp/steward/defer-00-boom.sh;
+	printf '%s\n' "false" > /tmp/steward/defer-00-boom.sh;
 	local out rc;
 	out=$( steward::apply:defer 2>&1 ) && rc=0 || rc=$?;
 	[[ $rc -eq 1 ]] || return 1;
@@ -1617,9 +1645,9 @@ test:apply:defer:aborts-on-failure() {
 
 test:apply:hook:runs-matching-stage-only() {
 	reset;
-	printf 'echo before-apt >> "$TEST_DIR/order.log"\n' > /tmp/steward/hook-before-apt-00-a.sh;
-	printf 'echo after-apt  >> "$TEST_DIR/order.log"\n' > /tmp/steward/hook-after-apt-00-b.sh;
-	printf 'echo before-npm >> "$TEST_DIR/order.log"\n' > /tmp/steward/hook-before-npm-00-c.sh;
+	printf '%s\n' "echo before-apt >> "$TEST_DIR/order.log"" > /tmp/steward/hook-before-apt-00-a.sh;
+	printf '%s\n' "echo after-apt  >> "$TEST_DIR/order.log"" > /tmp/steward/hook-after-apt-00-b.sh;
+	printf '%s\n' "echo before-npm >> "$TEST_DIR/order.log"" > /tmp/steward/hook-before-npm-00-c.sh;
 	steward::apply:hook before apt || return 1;
 	[[ "$(cat "$TEST_DIR/order.log")" == "before-apt" ]] || return 1;
 	steward::apply:hook after apt || return 1;
@@ -1628,15 +1656,15 @@ test:apply:hook:runs-matching-stage-only() {
 
 test:apply:hook:runs-in-ord-order() {
 	reset;
-	printf 'echo second >> "$TEST_DIR/order.log"\n' > /tmp/steward/hook-before-apt-50-b.sh;
-	printf 'echo first >> "$TEST_DIR/order.log"\n'  > /tmp/steward/hook-before-apt-10-a.sh;
+	printf '%s\n' "echo second >> "$TEST_DIR/order.log"" > /tmp/steward/hook-before-apt-50-b.sh;
+	printf '%s\n' "echo first >> "$TEST_DIR/order.log""  > /tmp/steward/hook-before-apt-10-a.sh;
 	steward::apply:hook before apt || return 1;
 	[[ "$(cat "$TEST_DIR/order.log")" == $'first\nsecond' ]] || return 1;
 }
 
 test:apply:hook:aborts-on-failure() {
 	reset;
-	printf 'false\n' > /tmp/steward/hook-before-apt-00-boom.sh;
+	printf '%s\n' "false" > /tmp/steward/hook-before-apt-00-boom.sh;
 	local out rc;
 	out=$( steward::apply:hook before apt 2>&1 ) && rc=0 || rc=$?;
 	[[ $rc -eq 1 ]] || return 1;
@@ -1677,12 +1705,37 @@ test:apply:prereqs:installs-curl-and-gpg-when-missing() {
 	logged "apt install -qqy --no-install-recommends apt-transport-https ca-certificates curl gpg" || return 1;
 }
 
-test:apply:clean-up:skips-outside-buildkit() {
+test:apply:clean-up:skips-on-host() {
 	reset;
-	printf 'build-dep\n' > /tmp/steward/apt-temp.pkgs;
-	printf 'vim\n' > /tmp/steward/apt.pkgs;
+	printf '%s\n' "build-dep" > /tmp/steward/apt-temp.pkgs;
+	printf '%s\n' "vim" > /tmp/steward/apt.pkgs;
 	( strict:on; fake apt; fake findmnt; steward::apply:clean-up; ) || return 1;
 	logged "apt" && return 1;
+	return 0;
+}
+
+test:apply:clean-up:cleans-in-plain-container() {
+	reset;
+	( strict:on; fake apt; fake findmnt; container=docker; steward::apply:clean-up; ) || return 1;
+	logged "apt autoremove" || return 1;
+}
+
+test:containerized:true-on-container-env-var() {
+	( strict:on; container=docker; steward::containerized; );
+}
+
+test:containerized:true-on-cgroup-match() {
+	( strict:on; fake grep 'case "$*" in *cgroup*) exit 0;; *) exit 1;; esac';
+	  steward::containerized; );
+}
+
+test:containerized:true-on-buildkit-mountinfo() {
+	( strict:on; fake grep 'case "$*" in *mountinfo*) exit 0;; *) exit 1;; esac';
+	  steward::containerized; );
+}
+
+test:containerized:false-without-any-signal() {
+	( strict:on; steward::containerized; ) && return 1;
 	return 0;
 }
 
@@ -1728,8 +1781,8 @@ test:apply:clean-up:keeps-mounted-caches() {
 
 test:dry-run:prints-every-manifest() {
 	reset;
-	printf 'vim\n' > /tmp/steward/apt.pkgs;
-	printf 'docker\thttps://example.com/gpg\n' > /tmp/steward/key.lst;
+	printf '%s\n' "vim" > /tmp/steward/apt.pkgs;
+	printf '%s\n' "docker${_SEP}https://example.com/gpg" > /tmp/steward/key.lst;
 	local out; out=$(steward::dry-run);
 	[[ "$out" == *"=== apt.pkgs ==="* ]] || return 1;
 	[[ "$out" == *"=== key.lst ==="* ]] || return 1;
@@ -2179,6 +2232,8 @@ default-file  | steward (with Stewardfile)| Stewardfile used      | $(t cli:defa
 dry-run       | steward --dry-run         | scripts shown, not run| $(t cli:dry-run-no-exec)
 task-filter   | steward --task alpha      | only alpha runs       | $(t cli:task-runs-only-named)
 task-unset    | steward (no --task)       | all functions run     | $(t cli:task-without-flag-runs-all)
+task-multi    | steward --task a --task c | a and c run, not b    | $(t cli:task-multiple-values-all-run)
+task-unknown  | steward --task nope       | warns on stderr       | $(t cli:task-unknown-warns-on-stderr)
 help          | steward --help            | usage guide printed   | $(t cli:help)
 namespace     | steward -n st:            | st:apt keyword works  | $(t cli:namespace-prefix)
 trace         | steward -x app            | trace on stderr       | $(t cli:trace-app)
@@ -2253,12 +2308,17 @@ cache-dir        | apply:prereqs                       | /var/cache/steward crea
 lists-empty      | apply:prereqs (no apt lists)        | apt update                              | $(t apply:prereqs:updates-when-lists-empty)
 lists-present    | apply:prereqs (apt lists present)   | no apt update                           | $(t apply:prereqs:skips-update-when-lists-present)
 curl-gpg-missing | apply:prereqs (empty PATH)          | installs apt-transport-https/curl/gpg   | $(t apply:prereqs:installs-curl-and-gpg-when-missing)
-outside-buildkit | apply:clean-up (plain container)    | no-op, nothing removed                  | $(t apply:clean-up:skips-outside-buildkit)
+skips-on-host    | apply:clean-up (bare host)          | no-op, nothing removed                  | $(t apply:clean-up:skips-on-host)
+cleans-container | apply:clean-up (\$container set)     | autoremove runs                         | $(t apply:clean-up:cleans-in-plain-container)
 temp-removed     | apt --temp build-dep; apt vim       | build-dep removed                       | $(t apply:clean-up:removes-temp-packages)
 explicit-kept    | apt --temp build-dep; apt vim       | vim never removed                       | $(t apply:clean-up:keeps-explicitly-requested-packages)
 temp-alone       | apt --temp build-dep                | build-dep removed                       | $(t apply:clean-up:removes-lone-temp-package)
 try-temp         | apt --try --temp build-dep          | build-dep removed                       | $(t apply:clean-up:removes-try-temp-package)
 mounted-caches   | apply:clean-up (caches mounted)     | apt clean skipped, lists kept           | $(t apply:clean-up:keeps-mounted-caches)
+containerized-env    | \$container set                 | detected                                | $(t containerized:true-on-container-env-var)
+containerized-cgroup | /proc/1/cgroup matches           | detected                                | $(t containerized:true-on-cgroup-match)
+containerized-mount  | buildkit in mountinfo            | detected                                | $(t containerized:true-on-buildkit-mountinfo)
+containerized-host   | no signal present                | not detected                            | $(t containerized:false-without-any-signal)
 dry-run          | dry-run (apt.pkgs + key.lst)        | every manifest printed with a header    | $(t dry-run:prints-every-manifest)
 
 ---
@@ -2329,14 +2389,14 @@ docker:fixtures() {
 			ca-certificates curl gpg gpg-agent python3 zip sudo
 		RUN set -e; \
 			mkdir -p /fixtures /build/bin /build/deb/DEBIAN; \
-			printf '#!/bin/sh\necho MYTOOL_OK\n' > /build/bin/mytool; \
+			printf '%s\n' "#!/bin/sh\necho MYTOOL_OK" > /build/bin/mytool; \
 			chmod +x /build/bin/mytool; \
 			cp /build/bin/mytool /fixtures/mybin; \
 			tar -czf /fixtures/tool.tgz -C /build bin; \
 			(cd /build && zip -qr /fixtures/tool.zip bin); \
-			printf '#!/bin/sh\necho EXT_OK $*\n' > /fixtures/installer.sh; \
-			printf 'steward:apt wget\n' > /fixtures/remote.Stewardfile; \
-			printf 'Package: steward-fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: steward <t@example.com>\nDescription: fixture package\n' > /build/deb/DEBIAN/control; \
+			printf '%s\n' "#!/bin/sh\necho EXT_OK $*" > /fixtures/installer.sh; \
+			printf '%s\n' "steward:apt wget" > /fixtures/remote.Stewardfile; \
+			printf '%s\n' "Package: steward-fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: steward <t@example.com>\nDescription: fixture package" > /build/deb/DEBIAN/control; \
 			dpkg-deb --build /build/deb /fixtures/fixture.deb
 		RUN gpg --batch --passphrase "" --quick-generate-key "steward fixture <fixture@example.com>" default default never && \
 			gpg --armor --export fixture@example.com > /fixtures/key.asc && \

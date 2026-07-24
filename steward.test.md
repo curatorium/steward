@@ -322,6 +322,8 @@ default-file  | steward (with Stewardfile)| Stewardfile used      | ✅
 dry-run       | steward --dry-run         | scripts shown, not run| ✅
 task-filter   | steward --task alpha      | only alpha runs       | ✅
 task-unset    | steward (no --task)       | all functions run     | ✅
+task-multi    | steward --task a --task c | a and c run, not b    | ✅
+task-unknown  | steward --task nope       | warns on stderr       | ✅
 help          | steward --help            | usage guide printed   | ✅
 namespace     | steward -n st:            | st:apt keyword works  | ✅
 trace         | steward -x app            | trace on stderr       | ✅
@@ -396,12 +398,17 @@ cache-dir        | apply:prereqs                       | /var/cache/steward crea
 lists-empty      | apply:prereqs (no apt lists)        | apt update                              | ✅
 lists-present    | apply:prereqs (apt lists present)   | no apt update                           | ✅
 curl-gpg-missing | apply:prereqs (empty PATH)          | installs apt-transport-https/curl/gpg   | ✅
-outside-buildkit | apply:clean-up (plain container)    | no-op, nothing removed                  | ✅
+skips-on-host    | apply:clean-up (bare host)          | no-op, nothing removed                  | ✅
+cleans-container | apply:clean-up ($container set)     | autoremove runs                         | ✅
 temp-removed     | apt --temp build-dep; apt vim       | build-dep removed                       | ✅
 explicit-kept    | apt --temp build-dep; apt vim       | vim never removed                       | ✅
 temp-alone       | apt --temp build-dep                | build-dep removed                       | ✅
 try-temp         | apt --try --temp build-dep          | build-dep removed                       | ✅
 mounted-caches   | apply:clean-up (caches mounted)     | apt clean skipped, lists kept           | ✅
+containerized-env    | $container set                 | detected                                | ✅
+containerized-cgroup | /proc/1/cgroup matches           | detected                                | ✅
+containerized-mount  | buildkit in mountinfo            | detected                                | ✅
+containerized-host   | no signal present                | not detected                            | ✅
 dry-run          | dry-run (apt.pkgs + key.lst)        | every manifest printed with a header    | ✅
 
 ---
@@ -479,5 +486,5 @@ requested-kept   | apt --temp jq; apt wget           | wget kept in the final im
 
 | ✅ Pass | ❌ Fail | ⚠️ Error |
 |---------|---------|----------|
-| 267 | 0 | 0 |
+| 274 | 0 | 0 |
 

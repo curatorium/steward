@@ -189,11 +189,11 @@ Execute an external installer script from a URL
 ext <url> [shell] [...args]	
 ```
 
-| Parameter   | Description                               |
-|-------------|-------------------------------------------|
-| `<url>`     | URL to the installer script               |
-| `[shell]`   | Interpreter to use. Default: bash.        |
-| `[...args]` | Additional arguments passed to the script |
+| Parameter   | Description                                                                                                                             |
+|-------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| `<url>`     | URL to the installer script                                                                                                             |
+| `[shell]`   | Interpreter to use. Default: bash.                                                                                                      |
+| `[...args]` | Additional arguments passed to the interpreter, not the script (a stdin-fed POSIX shell needs `-s --` first, e.g. `sh -s -- -v latest`) |
 
 ### `npm`
 
