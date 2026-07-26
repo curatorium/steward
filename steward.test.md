@@ -475,6 +475,7 @@ src-no-key      | src --no-key myrepo http://... jammy    | no signed-by in the 
 src-deb-url     | src http://.../fixture.deb              | package installed                     | ✅
 deb-installs    | deb http://.../fixture.deb              | package installed                     | ✅
 bin-executable  | bin mybin http://.../mybin              | executable in /usr/local/bin, runs    | ✅
+bin-truncated   | bin mybin http://.../mybin (cut mid-DL) | download fails, cache not poisoned    | ✅
 tar-installs    | tar mytool bin/mytool http://...tgz     | binary runs, no /opt/mytool           | ✅
 tar-keep        | tar --keep mytool bin/mytool ...        | /opt/mytool + symlink                 | ✅
 zip-installs    | zip mytool bin/mytool http://...zip     | unzip prereq installed, binary runs   | ✅
@@ -501,5 +502,5 @@ requested-kept   | apt --temp jq; apt wget           | wget kept in the final im
 
 | ✅ Pass | ❌ Fail | ⚠️ Error |
 |---------|---------|----------|
-| 282 | 0 | 0 |
+| 283 | 0 | 0 |
 

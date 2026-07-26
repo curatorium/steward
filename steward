@@ -245,7 +245,8 @@ function steward:include() {
 	if [[ -n "$url" ]]; then
 		file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
 		file="/var/cache/steward/$file";
-		curl -1fsSLR -z "$file" -o "$file" "$url";
+		curl -1fsSLR --remove-on-error -z "$file" -o "$file.part" "$url";
+		if [[ -s "$file.part" ]]; then mv -f "$file.part" "$file"; else rm -f "$file.part"; fi
 	fi
 
 	steward::note include "$label";
@@ -337,7 +338,8 @@ function steward::apply:key() {
 
 	while IFS="$_SEP" read -r name url; do
 		steward::note key "$name";
-		steward::run curl -1fsSLR -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc" "$url";
+		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc.part" "$url";
+		if [[ -s "/var/cache/steward/$name.asc.part" ]]; then mv -f "/var/cache/steward/$name.asc.part" "/var/cache/steward/$name.asc"; else rm -f "/var/cache/steward/$name.asc.part"; fi
 		if grep -qe '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "/var/cache/steward/$name.asc"; then
 			steward::run steward::apply:key::dearmor "/var/cache/steward/$name.asc" "/usr/share/keyrings/$name.gpg";
 		else
@@ -388,7 +390,8 @@ function steward::apply:src() {
 		steward::note src "${name:-$signer}";
 		if [[ "$signer" == *.deb ]]; then
 			local file; file="$(printf '%s' "$signer" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$signer";
+			steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$signer";
+			if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 
 			steward::run apt install -qqy --no-install-recommends "/var/cache/steward/$file";
 		else
@@ -480,9 +483,11 @@ function steward::apply:deb() {
 	while IFS="$_SEP" read -r url file try; do
 		steward::note deb "$url";
 		if [[ "$try" == "true" ]]; then
-			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url" || true;
+			steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$url" || true;
+			if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 		else
-			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+			steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$url";
+			if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 		fi
 
 		# apt remove takes a package name, not the .deb path the collector recorded
@@ -517,7 +522,8 @@ function steward::apply:bin() {
 
 	while IFS="$_SEP" read -r name url; do
 		steward::note bin "$name";
-		steward::run curl -1fsSLR -z "/var/cache/steward/$name" -o "/var/cache/steward/$name" "$url";
+		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$name" -o "/var/cache/steward/$name.part" "$url";
+		if [[ -s "/var/cache/steward/$name.part" ]]; then mv -f "/var/cache/steward/$name.part" "/var/cache/steward/$name"; else rm -f "/var/cache/steward/$name.part"; fi
 		cp "/var/cache/steward/$name" "/usr/local/bin/$name";
 
 		chown root:root "/usr/local/bin/$name";
@@ -552,7 +558,8 @@ function steward::apply:tar() {
 	while IFS="$_SEP" read -r name path url keep; do
 		steward::note tar "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$url";
+		if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 
 		local dir; [[ "$keep" == "true" ]] && dir="/opt/$name" || dir="$(mktemp -d)";
 		mkdir -p "$dir";
@@ -603,7 +610,8 @@ function steward::apply:zip() {
 	while IFS="$_SEP" read -r name path url keep; do
 		steward::note zip "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$url";
+		if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 
 		local dir; [[ "$keep" == "true" ]] && dir="/opt/$name" || dir="$(mktemp -d)";
 		mkdir -p "$dir";
@@ -646,7 +654,8 @@ function steward::apply:ext() {
 	while IFS="$_SEP" read -r url shell args; do
 		steward::note ext "$url";
 		file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$file" -o "/var/cache/steward/$file.part" "$url";
+		if [[ -s "/var/cache/steward/$file.part" ]]; then mv -f "/var/cache/steward/$file.part" "/var/cache/steward/$file"; else rm -f "/var/cache/steward/$file.part"; fi
 
 		# shellcheck disable=SC2086
 		steward::run "$shell" $args < "/var/cache/steward/$file" || { echo "steward: ext $url failed: $shell $args" >&2; exit 1; };

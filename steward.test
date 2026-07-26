@@ -2618,6 +2618,26 @@ test:docker:bin-installs-executable() {
 		>/dev/null 2>&1 || return 1;
 }
 
+# A truncated download must not poison the cache: the atomic .part/mv guard
+# only promotes a complete file, so a mid-transfer abort leaves nothing behind.
+test:docker:truncated-download-leaves-no-cache() {
+	docker:available && docker:fixtures || return 2;
+	local server='import http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", "1000000"); self.end_headers(); self.wfile.write(b"X" * 512)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", 8000), H).serve_forever()';
+	$DOCKER run --rm -i -v "$DOCKER_HOST_DIR:/app" -w /app -e SERVER="$server" \
+		"$DOCKER_FIXTURE_IMAGE" bash -c '
+			python3 -c "$SERVER" &
+			until (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; do sleep 0.1; done; exec 3>&-;
+			printf "%s\n" "bin mybin http://127.0.0.1:8000/mybin" > /tmp/in.Stewardfile;
+			/app/steward /tmp/in.Stewardfile && exit 1;
+			test ! -e /var/cache/steward/mybin && test ! -e /usr/local/bin/mybin' \
+		>/dev/null 2>&1 || return 1;
+}
+
 test:docker:tar-installs-binary() {
 	docker:available && docker:fixtures || return 2;
 	docker:fixture:steward \
@@ -2846,6 +2866,7 @@ src-no-key      | src --no-key myrepo http://... jammy    | no signed-by in the 
 src-deb-url     | src http://.../fixture.deb              | package installed                     | $(t docker:src-deb-url-installs)
 deb-installs    | deb http://.../fixture.deb              | package installed                     | $(t docker:deb-installs)
 bin-executable  | bin mybin http://.../mybin              | executable in /usr/local/bin, runs    | $(t docker:bin-installs-executable)
+bin-truncated   | bin mybin http://.../mybin (cut mid-DL) | download fails, cache not poisoned    | $(t docker:truncated-download-leaves-no-cache)
 tar-installs    | tar mytool bin/mytool http://...tgz     | binary runs, no /opt/mytool           | $(t docker:tar-installs-binary)
 tar-keep        | tar --keep mytool bin/mytool ...        | /opt/mytool + symlink                 | $(t docker:tar-keep-retains-archive)
 zip-installs    | zip mytool bin/mytool http://...zip     | unzip prereq installed, binary runs   | $(t docker:zip-installs-binary)
