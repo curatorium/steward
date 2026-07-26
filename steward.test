@@ -2548,7 +2548,7 @@ test:docker:bin-downloads() {
 test:docker:defer-executes() {
 	docker:available || return 2;
 	local output;
-	output=$(docker:steward 'defer test <<< "echo DEFER_MARKER"' 2>&1) || return 1;
+	output=$(docker:steward 'defer test <<< "echo DEFER_MARKER"' -v 2>&1) || return 1;
 	[[ "$output" == *"DEFER_MARKER"* ]] || return 1;
 }
 
@@ -2653,7 +2653,7 @@ test:docker:zip-keep-retains-archive() {
 test:docker:ext-runs-installer-with-args() {
 	docker:available && docker:fixtures || return 2;
 	local output;
-	output=$(docker:fixture:steward "ext http://127.0.0.1:8000/installer.sh sh -s -- --flag" 2>&1) || return 1;
+	output=$(docker:fixture:steward "ext http://127.0.0.1:8000/installer.sh sh -s -- --flag" true -v 2>&1) || return 1;
 	[[ "$output" == *"EXT_OK --flag"* ]] || return 1;
 }
 
@@ -2665,7 +2665,7 @@ test:docker:eager-runs-before-packages() {
 		steward:apt curl
 		defer last <<<"test -f /tmp/eager.marker && echo EAGER_RAN_FIRST"
 	STEW
-	)" 2>&1) || return 1;
+	)" true -v 2>&1) || return 1;
 	[[ "$output" == *"EAGER_RAN_FIRST"* ]] || return 1;
 }
 
@@ -2677,7 +2677,7 @@ test:docker:hooks-bracket-their-stage() {
 		hook --after apt post <<<"dpkg -s wget >/dev/null && echo HOOK_AFTER_APT"
 		steward:apt wget
 	STEW
-	)" 2>&1) || return 1;
+	)" true -v 2>&1) || return 1;
 	[[ "$output" == *"HOOK_BEFORE_APT"* ]] || return 1;
 	[[ "$output" == *"HOOK_AFTER_APT"* ]] || return 1;
 }
@@ -2717,7 +2717,7 @@ test:docker:sudo-reexec-installs() {
 test:docker:sudo-reexec-keeps-invoking-user() {
 	docker:available && docker:fixtures || return 2;
 	local output;
-	output=$(STEWARD_RUN_AS=tester docker:fixture:steward 'defer whoami <<<"echo INVOKER=$USER HOME=$HOME"' 2>&1) || return 1;
+	output=$(STEWARD_RUN_AS=tester docker:fixture:steward 'defer whoami <<<"echo INVOKER=$USER HOME=$HOME"' true -v 2>&1) || return 1;
 	[[ "$output" == *"INVOKER=tester HOME=/home/tester"* ]] || return 1;
 }
 

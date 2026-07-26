@@ -14,6 +14,7 @@
 # @flag [-d|--dry-run] -- Dry run -- read the Stewardfiles, check the syntax & parameters, display what commands would be executed.
 # @opt  [-x|--trace <lvl: app|all>] -- Level of trace tracing, "app" traces only calls from this file, "all" also traces dependencies. Default none.
 # @flag [-q|--quiet] -- Quiet -- suppress progress output on stderr.
+# @flag [-v|--verbose] -- Verbose -- stream sub-command output live instead of capturing it.
 # @flag [-h|--help] -- Prints out the usage guide.
 #
 # @arg [...file|url] -- Paths or URLs to process, default: Stewardfile
@@ -32,6 +33,7 @@ function steward:main() {
 	local force=;      args:flag force f; # dynamic scope: read by steward:guard()
 	local dry_run=;    args:flag dry-run d;
 	local quiet=;      args:flag quiet q; # dynamic scope: read by steward::say/note()
+	local verbose=;    args:flag verbose v; # dynamic scope: read by steward::run()
 
 	steward::init;
 
@@ -99,6 +101,10 @@ function steward::init() {
 
 	trap 'steward::on-error' ERR;
 
+	# Handle to the real stderr, so a trap firing mid-capture (fd 2 pointed
+	# at a steward::run::source log) still reaches the caller.
+	exec 9>&2;
+
 	rm -fR /tmp/steward;
 	mkdir -p /tmp/steward;
 	[[ -z "${SUDO_USER:-}" ]] || chown "$SUDO_USER" /tmp/steward;
@@ -137,28 +143,69 @@ function steward::init() {
 
 # Bold stage banner.
 function steward::say() {
+	exec 9>&2;
 	[[ "${quiet:-}" == "true" ]] && return 0;
-	if [[ -t 2 ]]; then
-		printf '\033[1m==> %s\033[0m\n' "$*" >&2;
+	if [[ -t 9 ]]; then
+		printf '\033[1m==> %s\033[0m\n' "$*" >&9;
 	else
-		printf '==> %s\n' "$*" >&2;
+		printf '==> %s\n' "$*" >&9;
 	fi
 }
 
 # Outcome-first per-item line, colored by outcome (mirrors bash-import's import:log).
 function steward::note() {
+	exec 9>&2;
 	[[ "${quiet:-}" == "true" ]] && return 0;
 	local outcome="$1"; shift;
 
-	if [[ -t 2 ]]; then
+	if [[ -t 9 ]]; then
 		local GRN=$'\033[32m' YLW=$'\033[33m' RED=$'\033[31m' RST=$'\033[0m';
 		local color="$GRN";
 		[[ "$outcome" == "skip" ]] && color="$YLW";
 		[[ "$outcome" == "fail" ]] && color="$RED";
-		printf "  %s%-7s%s %s\n" "$color" "$outcome" "$RST" "$*" >&2;
+		printf "  %s%-7s%s %s\n" "$color" "$outcome" "$RST" "$*" >&9;
 	else
-		printf "  %-7s %s\n" "$outcome" "$*" >&2;
+		printf "  %-7s %s\n" "$outcome" "$*" >&9;
 	fi
+}
+
+function steward::run() {
+	local rc=0 log="";
+	if [[ "${verbose:-}" == "true" ]]; then
+		"$@" || rc=$?;
+	else
+		# Named via bash builtins, not mktemp: apply:prereqs deliberately runs
+		# with a bare-bones PATH to probe for missing tools, and must stay usable.
+		log="/tmp/steward/.run-$$-$RANDOM";
+		"$@" > "$log" 2>&1 || rc=$?;
+	fi
+
+	# On failure name the real command ("$*") ourselves: the trap fires on the
+	# synthetic `return "$rc"` below, so its $BASH_COMMAND cannot see it.
+	if ((rc)); then
+		[[ -n "$log" ]] && cat "$log" >&9;
+		local stage="" frame;
+		for frame in "${FUNCNAME[@]:1}"; do
+			[[ "$frame" == steward::apply:* ]] || continue;
+			stage="${frame#steward::apply:}";
+			break;
+		done
+		echo "steward: ${stage:-run} failed: $*" >&9;
+		touch /tmp/steward/.error-reported;
+	fi
+	return "$rc";
+}
+
+# `source` runs in the caller's own scope (not a subshell), so unlike
+# steward::run this must not swallow the failing command into a synthetic
+# `return` -- steward::on-error's $BASH_COMMAND needs to keep naming it.
+function steward::run::source() {
+	# shellcheck source=/dev/null
+	[[ "${verbose:-}" == "true" ]] && { source "$1"; return; }
+
+	_capture_log="/tmp/steward/.run-$$-$RANDOM";
+	# shellcheck source=/dev/null
+	source "$1" > "$_capture_log" 2>&1;
 }
 
 function steward::on-error() {
@@ -166,6 +213,8 @@ function steward::on-error() {
 	# exit status bubbles up; keep only the innermost, most specific report.
 	[[ -f /tmp/steward/.error-reported ]] && return 0;
 	touch /tmp/steward/.error-reported;
+
+	[[ -n "${_capture_log:-}" && -f "$_capture_log" ]] && cat "$_capture_log" >&9;
 
 	local stage="" frame;
 	for frame in "${FUNCNAME[@]:1}"; do
@@ -178,7 +227,7 @@ function steward::on-error() {
 		stage="${stage#steward:}";
 	fi
 
-	echo "steward: $stage failed: $BASH_COMMAND" >&2;
+	echo "steward: $stage failed: $BASH_COMMAND" >&9;
 }
 
 # @name include
@@ -275,15 +324,22 @@ function steward:key() {
 	echo "${name}${_SEP}${url}" >> /tmp/steward/key.lst;
 }
 
+# gpg's own stdout carries the dearmored key, not diagnostics; keeping the
+# redirect inside this function scope, not on steward::run's own call, is
+# what lets steward::run's capture wrap only stderr/diagnostics around it.
+function steward::apply:key::dearmor() {
+	gpg --dearmor < "$1" > "$2";
+}
+
 function steward::apply:key() {
 	[[ -f /tmp/steward/key.lst ]] || return 0;
 	steward::say "key";
 
 	while IFS="$_SEP" read -r name url; do
 		steward::note key "$name";
-		curl -1fsSLR -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc" "$url";
+		steward::run curl -1fsSLR -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc" "$url";
 		if grep -qe '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "/var/cache/steward/$name.asc"; then
-			gpg --dearmor < "/var/cache/steward/$name.asc" > "/usr/share/keyrings/$name.gpg";
+			steward::run steward::apply:key::dearmor "/var/cache/steward/$name.asc" "/usr/share/keyrings/$name.gpg";
 		else
 			cp "/var/cache/steward/$name.asc" "/usr/share/keyrings/$name.gpg";
 		fi
@@ -332,9 +388,9 @@ function steward::apply:src() {
 		steward::note src "${name:-$signer}";
 		if [[ "$signer" == *.deb ]]; then
 			local file; file="$(printf '%s' "$signer" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-			curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$signer";
+			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$signer";
 
-			apt install -qqy --no-install-recommends "/var/cache/steward/$file";
+			steward::run apt install -qqy --no-install-recommends "/var/cache/steward/$file";
 		else
 			echo "deb $signer $repo $dist $comp" > "/etc/apt/sources.list.d/$name.list";
 
@@ -376,18 +432,18 @@ function steward::apply:apt() {
 	done
 	steward::say "apt";
 
-	apt update -qq;
+	steward::run apt update -qq;
 
 	# Temp packages install alongside the explicit ones; clean-up decides what goes back out.
 	for manifest in apt apt-temp; do
 		[[ -f "/tmp/steward/$manifest.pkgs" ]] || continue;
 		while IFS= read -r pkg; do steward::note apt "$pkg"; done < "/tmp/steward/$manifest.pkgs";
-		xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs";
+		steward::run xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs";
 	done
 	for manifest in apt-try apt-temp-try; do
 		[[ -f "/tmp/steward/$manifest.pkgs" ]] || continue;
 		while IFS= read -r pkg; do steward::note apt "$pkg"; done < "/tmp/steward/$manifest.pkgs";
-		xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs" || true;
+		steward::run xargs -r apt install -qqy --no-install-recommends < "/tmp/steward/$manifest.pkgs" || true;
 	done
 }
 
@@ -424,9 +480,9 @@ function steward::apply:deb() {
 	while IFS="$_SEP" read -r url file try; do
 		steward::note deb "$url";
 		if [[ "$try" == "true" ]]; then
-			curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url" || true;
+			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url" || true;
 		else
-			curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+			steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 		fi
 
 		# apt remove takes a package name, not the .deb path the collector recorded
@@ -461,7 +517,7 @@ function steward::apply:bin() {
 
 	while IFS="$_SEP" read -r name url; do
 		steward::note bin "$name";
-		curl -1fsSLR -z "/var/cache/steward/$name" -o "/var/cache/steward/$name" "$url";
+		steward::run curl -1fsSLR -z "/var/cache/steward/$name" -o "/var/cache/steward/$name" "$url";
 		cp "/var/cache/steward/$name" "/usr/local/bin/$name";
 
 		chown root:root "/usr/local/bin/$name";
@@ -496,12 +552,12 @@ function steward::apply:tar() {
 	while IFS="$_SEP" read -r name path url keep; do
 		steward::note tar "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
 		local dir; [[ "$keep" == "true" ]] && dir="/opt/$name" || dir="$(mktemp -d)";
 		mkdir -p "$dir";
 
-		tar xzf "/var/cache/steward/$file" -C "$dir";
+		steward::run tar xzf "/var/cache/steward/$file" -C "$dir";
 
 		if [[ "$keep" == "true" ]]; then
 			ln -sf "$dir/$path" "/usr/local/bin/$name";
@@ -547,12 +603,12 @@ function steward::apply:zip() {
 	while IFS="$_SEP" read -r name path url keep; do
 		steward::note zip "$name";
 		local file; file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
 		local dir; [[ "$keep" == "true" ]] && dir="/opt/$name" || dir="$(mktemp -d)";
 		mkdir -p "$dir";
 
-		unzip -qo "/var/cache/steward/$file" -d "$dir";
+		steward::run unzip -qo "/var/cache/steward/$file" -d "$dir";
 
 		if [[ "$keep" == "true" ]]; then
 			ln -sf "$dir/$path" "/usr/local/bin/$name";
@@ -590,10 +646,10 @@ function steward::apply:ext() {
 	while IFS="$_SEP" read -r url shell args; do
 		steward::note ext "$url";
 		file="$(printf '%s' "$url" | sed -E 's#[^A-Za-z0-9._-]+#-#g')";
-		curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
+		steward::run curl -1fsSLR -z "/var/cache/steward/$file" -o "/var/cache/steward/$file" "$url";
 
 		# shellcheck disable=SC2086
-		"$shell" $args < "/var/cache/steward/$file" || { echo "steward: ext $url failed: $shell $args" >&2; exit 1; };
+		steward::run "$shell" $args < "/var/cache/steward/$file" || { echo "steward: ext $url failed: $shell $args" >&2; exit 1; };
 	done < /tmp/steward/ext.pkgs;
 }
 
@@ -637,16 +693,16 @@ function steward::apply:npm() {
 		steward::note npm "${dir/#\!global/global}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
-			npm install --global $pkgs;
+			steward::run npm install --global $pkgs;
 			continue;
 		fi
 		# shellcheck disable=SC2086
 		if [[ -z "$pkgs" ]]; then
-			(cd "$dir" && npm install);
+			(cd "$dir" && steward::run npm install);
 			continue;
 		fi
 		# shellcheck disable=SC2086
-		(cd "$dir" && npm install $pkgs);
+		(cd "$dir" && steward::run npm install $pkgs);
 	done < /tmp/steward/npm.pkgs;
 
 	[[ -z "${SUDO_USER:-}" ]] || chown -R "$SUDO_USER" "$(npm config get cache)";
@@ -698,16 +754,16 @@ function steward::apply:composer() {
 		pkgs="${pkgs//@/:}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
-			composer global require $pkgs;
+			steward::run composer global require $pkgs;
 			continue;
 		fi
 		# shellcheck disable=SC2086
 		if [[ -z "$pkgs" ]]; then
-			(cd "$dir" && composer install);
+			(cd "$dir" && steward::run composer install);
 			continue;
 		fi
 		# shellcheck disable=SC2086
-		(cd "$dir" && composer require $pkgs);
+		(cd "$dir" && steward::run composer require $pkgs);
 	done < /tmp/steward/composer.pkgs;
 
 	[[ -z "${SUDO_USER:-}" ]] || chown -R "$SUDO_USER" "$(composer config --global home)" "$(composer config --global cache-dir --absolute)";
@@ -777,9 +833,9 @@ function steward::apply:helm() {
 	if [[ -f /tmp/steward/helm.lst ]]; then
 		while IFS="$_SEP" read -r name url; do
 			steward::note helm "repo $name";
-			helm repo add "$name" "$url";
+			steward::run helm repo add "$name" "$url";
 		done < /tmp/steward/helm.lst;
-		helm repo update;
+		steward::run helm repo update;
 	fi
 
 	# Install releases in parallel
@@ -795,17 +851,20 @@ function steward::apply:helm() {
 		[[ -n "$version" ]] && args+=(--version "$version");
 		[[ -n "$values" && -f "$values" ]] && args+=(--values "$values");
 
-		{ helm upgrade "${args[@]}" > "/tmp/steward/helm.${release}.log" 2>&1 ||
-			echo "$release" >> /tmp/steward/helm.log; } &
+		if [[ "${verbose:-}" == "true" ]]; then
+			helm upgrade "${args[@]}" || echo "$release" >> /tmp/steward/helm.log &
+		else
+			{ helm upgrade "${args[@]}" > "/tmp/steward/helm.${release}.log" 2>&1 ||
+				echo "$release" >> /tmp/steward/helm.log; } &
+		fi
 	done < /tmp/steward/helm.pkgs;
 
 	wait; # Awaits for all of the parallel helm charts to be installed
 
-	for log in /tmp/steward/helm.*.log; do
-		[[ -f "$log" ]] && cat "$log";
-	done
-
 	if [[ -f /tmp/steward/helm.log ]]; then
+		while IFS= read -r release; do
+			[[ -f "/tmp/steward/helm.${release}.log" ]] && cat "/tmp/steward/helm.${release}.log" >&2;
+		done < /tmp/steward/helm.log;
 		echo "helm: failed releases: $(paste -sd, /tmp/steward/helm.log)" >&2;
 		return 1;
 	fi
@@ -849,16 +908,16 @@ function steward::apply:pip() {
 		pkgs="${pkgs//@/==}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
-			pip3 install --break-system-packages $pkgs;
+			steward::run pip3 install --break-system-packages $pkgs;
 			continue;
 		fi
 		# shellcheck disable=SC2086
 		if [[ -z "$pkgs" ]]; then
-			(cd "$dir" && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt);
+			(cd "$dir" && steward::run python3 -m venv .venv && steward::run .venv/bin/pip install -r requirements.txt);
 			continue;
 		fi
 		# shellcheck disable=SC2086
-		(cd "$dir" && python3 -m venv .venv && .venv/bin/pip install $pkgs);
+		(cd "$dir" && steward::run python3 -m venv .venv && steward::run .venv/bin/pip install $pkgs);
 	done < /tmp/steward/pip.pkgs;
 
 	[[ -z "${SUDO_USER:-}" ]] || chown -R "$SUDO_USER" "$(pip3 cache dir)";
@@ -902,16 +961,16 @@ function steward::apply:go() {
 		steward::note go "${dir/#\!global/global}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
-			for pkg in $pkgs; do go install "$pkg"; done;
+			for pkg in $pkgs; do steward::run go install "$pkg"; done;
 			continue;
 		fi
 		# shellcheck disable=SC2086
 		if [[ -z "$pkgs" ]]; then
-			(cd "$dir" && go mod download);
+			(cd "$dir" && steward::run go mod download);
 			continue;
 		fi
 		# shellcheck disable=SC2086
-		(cd "$dir" && go get $pkgs);
+		(cd "$dir" && steward::run go get $pkgs);
 	done < /tmp/steward/go.pkgs;
 
 	[[ -z "${SUDO_USER:-}" ]] || chown -R "$SUDO_USER" "$(go env GOPATH)" "$(go env GOCACHE)";
@@ -946,7 +1005,7 @@ function steward::apply:eager() {
 		label="${script##*/eager-}"; label="${label%.sh}";
 		steward::note eager "$label";
 		# shellcheck source=/dev/null
-		source "$script";
+		steward::run::source "$script";
 	done
 }
 
@@ -990,7 +1049,7 @@ function steward::apply:hook() {
 		label="${script##*/hook-"${dir}"-"${stage}"-}"; label="${label%.sh}";
 		steward::note hook "$dir $stage $label";
 		# shellcheck source=/dev/null
-		source "$script";
+		steward::run::source "$script";
 	done
 }
 
@@ -1023,7 +1082,7 @@ function steward::apply:defer() {
 		label="${script##*/defer-}"; label="${label%.sh}";
 		steward::note defer "$label";
 		# shellcheck source=/dev/null
-		source "$script";
+		steward::run::source "$script";
 	done
 }
 
@@ -1082,11 +1141,11 @@ function steward::apply:prereqs() {
 
 	# Fresh Docker images or apt clean leave this directory missing or empty — force an update
 	if [[ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*_Packages' -o -name '*_InRelease' 2>/dev/null)" ]]; then
-		apt update -qq;
+		steward::run apt update -qq;
 	fi
 
 	if ! command -V curl >/dev/null 2>&1 || ! command -V gpg >/dev/null 2>&1; then
-		apt install -qqy --no-install-recommends apt-transport-https ca-certificates curl gpg;
+		steward::run apt install -qqy --no-install-recommends apt-transport-https ca-certificates curl gpg;
 	fi
 }
 
@@ -1110,10 +1169,10 @@ function steward::apply:clean-up() {
 		sort -u /tmp/steward/apt.pkgs /tmp/steward/apt-try.pkgs -o /tmp/steward/apt-keep.pkgs;
 		sort -u /tmp/steward/apt-temp.pkgs /tmp/steward/apt-temp-try.pkgs -o /tmp/steward/apt-temp-all.pkgs;
 
-		comm -23 /tmp/steward/apt-temp-all.pkgs /tmp/steward/apt-keep.pkgs | xargs -r apt remove -qqy;
+		comm -23 /tmp/steward/apt-temp-all.pkgs /tmp/steward/apt-keep.pkgs | steward::run xargs -r apt remove -qqy;
 	fi
 
-	apt autoremove -y --purge;
+	steward::run apt autoremove -y --purge;
 
 	findmnt /var/cache/apt/archives || apt clean;             # Only clean if it wasn't mounted (as a cache)
 	findmnt /var/lib/apt/lists || rm -fR /var/lib/apt/lists;  # Only clean if it wasn't mounted (as a cache)
