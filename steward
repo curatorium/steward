@@ -338,7 +338,9 @@ function steward::apply:key() {
 
 	while IFS="$_SEP" read -r name url; do
 		steward::note key "$name";
-		steward::run curl -1fsSLR --remove-on-error -z "/var/cache/steward/$name.asc" -o "/var/cache/steward/$name.asc.part" "$url";
+		# No -z here: keys reuse one URL across rotations, so a stale mtime would
+		# keep serving the old key (apt NO_PUBKEY). A key is 2-4KB -- always refetch.
+		steward::run curl -1fsSLR --remove-on-error -o "/var/cache/steward/$name.asc.part" "$url";
 		if [[ -s "/var/cache/steward/$name.asc.part" ]]; then mv -f "/var/cache/steward/$name.asc.part" "/var/cache/steward/$name.asc"; else rm -f "/var/cache/steward/$name.asc.part"; fi
 		if grep -qe '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "/var/cache/steward/$name.asc"; then
 			steward::run steward::apply:key::dearmor "/var/cache/steward/$name.asc" "/usr/share/keyrings/$name.gpg";
