@@ -488,6 +488,8 @@ url-argument    | steward http://.../remote.Stewardfile   | remote Stewardfile p
 pip-installs    | pip six                                 | python3 -c "import six" works         | ✅
 sudo-reexec     | ./steward as unprivileged user          | re-execs under sudo, installs         | ✅
 sudo-user       | defer echo $USER (run via sudo)        | USER/HOME are the invoking human      | ✅
+sudo-stdin-sf   | steward < file as unprivileged user     | drained stdin survives re-exec        | ✅
+stdin-slow      | slow producer piped to steward          | not truncated, installs               | ✅
 
 ### BuildKit clean-up (only armed inside an image build)
 
@@ -502,5 +504,5 @@ requested-kept   | apt --temp jq; apt wget           | wget kept in the final im
 
 | ✅ Pass | ❌ Fail | ⚠️ Error |
 |---------|---------|----------|
-| 283 | 0 | 0 |
+| 285 | 0 | 0 |
 

@@ -41,10 +41,13 @@ function steward:main() {
 	[[ "${BASH_SOURCE[0]}" != "${0}" ]] && return;
 
 
-	# Detect stdin: drain redirects and pipes to a temp file; timeout prevents hanging on Docker's writerless FIFO.
+	# Detect stdin: drain redirects and pipes to a temp file. Probe the first byte
+	# under a timeout so a writerless FIFO (Docker) can't hang; once a byte lands,
+	# drain the rest unbounded so a slow producer (curl) isn't truncated mid-stream.
 	stat -L -c '%F' /dev/stdin 2>/dev/null | grep -qE 'regular file|fifo' &&
-		timeout 0.2 cat > /tmp/steward/stdin 2>/dev/null &&
-		[[ -s /tmp/steward/stdin ]] &&
+		timeout 2 head -c 1 > /tmp/steward/stdin 2>/dev/null &&
+		cat >> /tmp/steward/stdin;
+	[[ -s /tmp/steward/stdin ]] &&
 		ARGS+=("/tmp/steward/stdin");
 
 	# Default file to read is Stewardfile (or .dist fallback)
@@ -1213,8 +1216,15 @@ function steward:apply() {
 	local dry_run=; args:flag dry-run d;
 
 	# Run the rest in privileged mode
-	[[ "$EUID" -ne 0 && "$dry_run" != "true" ]] && exec sudo "$0" "$@";
 	# @todo ^^ $0 only applies if not sourced
+	if [[ "$EUID" -ne 0 && "$dry_run" != "true" ]]; then
+		# A Stewardfile piped on stdin was drained here during collection but is
+		# absent from argv; feed it to the sudo child so its own drain re-reads it.
+		# The child's init unlinks this path, but the redirect fd, opened before
+		# exec, keeps the inode alive long enough to be re-drained.
+		[[ -s /tmp/steward/stdin ]] && exec sudo "$0" "$@" < /tmp/steward/stdin;
+		exec sudo "$0" "$@";
+	fi
 
 	# U3: unattended runs must not stall on sub-command prompts. Env forces the
 	# non-interactive path (apt/needrestart); the group's /dev/null stdin denies

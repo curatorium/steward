@@ -2741,6 +2741,22 @@ test:docker:sudo-reexec-keeps-invoking-user() {
 	[[ "$output" == *"INVOKER=tester HOME=/home/tester"* ]] || return 1;
 }
 
+# A stdin-only Stewardfile (no file arg) must survive the unprivileged sudo re-exec.
+test:docker:sudo-reexec-stdin-stewardfile() {
+	docker:available && docker:fixtures || return 2;
+	$DOCKER run --rm -i -v "$DOCKER_HOST_DIR:/app" -w /app \
+		-e SF="steward:apt wget" "$DOCKER_FIXTURE_IMAGE" bash -c '
+			printf "%s\n" "$SF" > /tmp/sf; chmod 0644 /tmp/sf;
+			su tester -c "cd /app && ./steward < /tmp/sf" && dpkg -s wget' >/dev/null 2>&1 || return 1;
+}
+
+# A producer slow past the first-byte probe window must drain to EOF, not truncate.
+test:docker:stdin-slow-producer() {
+	docker:available && docker:fixtures || return 2;
+	$DOCKER run --rm -i -v "$DOCKER_HOST_DIR:/app" -w /app "$DOCKER_FIXTURE_IMAGE" bash -c '
+		{ sleep 0.5; printf "steward:apt "; sleep 0.4; printf "wget\n"; } | ./steward && dpkg -s wget' >/dev/null 2>&1 || return 1;
+}
+
 test:docker:dockerfile-run() {
 	docker:available || return 2;
 	rm -fR "$DOCKER_BUILD_CTX"; mkdir -p "$DOCKER_BUILD_CTX";
@@ -2879,6 +2895,8 @@ url-argument    | steward http://.../remote.Stewardfile   | remote Stewardfile p
 pip-installs    | pip six                                 | python3 -c "import six" works         | $(t docker:pip-installs-package)
 sudo-reexec     | ./steward as unprivileged user          | re-execs under sudo, installs         | $(t docker:sudo-reexec-installs)
 sudo-user       | defer echo \$USER (run via sudo)        | USER/HOME are the invoking human      | $(t docker:sudo-reexec-keeps-invoking-user)
+sudo-stdin-sf   | steward < file as unprivileged user     | drained stdin survives re-exec        | $(t docker:sudo-reexec-stdin-stewardfile)
+stdin-slow      | slow producer piped to steward          | not truncated, installs               | $(t docker:stdin-slow-producer)
 
 ### BuildKit clean-up (only armed inside an image build)
 
