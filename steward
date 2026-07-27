@@ -22,7 +22,7 @@ function steward:main() {
 	local ARGS=("$@");
 
 	local help=;       args:flag help h;
-	[[ "$help" == "true" ]] && steward:help && return;
+	if [[ "$help" == "true" ]]; then steward:help; return; fi
 
 	local trace=;      args:opt  trace x;
 	# shellcheck disable=SC2064
@@ -1235,7 +1235,7 @@ function steward:apply() {
 		sort -u "$file" -o "$file";
 	done
 
-	[[ "$dry_run" == "true" ]] && steward::dry-run && return;
+	if [[ "$dry_run" == "true" ]]; then steward::dry-run; return; fi
 
 	steward::apply:prereqs;
 
