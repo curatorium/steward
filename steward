@@ -700,20 +700,22 @@ function steward::apply:npm() {
 	[[ -f /tmp/steward/npm.pkgs ]] || return 0;
 	steward::say "npm";
 
+	# An interrupted npm install can leave a stale .<pkg>-<hex> staging dir that
+	# fails the next run with ENOTEMPTY; a silent first try clears it, then retry.
 	while IFS="$_SEP" read -r dir pkgs; do
 		steward::note npm "${dir/#\!global/global}";
 		# shellcheck disable=SC2086
 		if [[ "$dir" == "!global" ]]; then
-			steward::run npm install --global $pkgs;
+			npm install --global $pkgs >/dev/null 2>&1 || steward::run npm install --global $pkgs;
 			continue;
 		fi
 		# shellcheck disable=SC2086
 		if [[ -z "$pkgs" ]]; then
-			(cd "$dir" && steward::run npm install);
+			(cd "$dir" && { npm install >/dev/null 2>&1 || steward::run npm install; });
 			continue;
 		fi
 		# shellcheck disable=SC2086
-		(cd "$dir" && steward::run npm install $pkgs);
+		(cd "$dir" && { npm install $pkgs >/dev/null 2>&1 || steward::run npm install $pkgs; });
 	done < /tmp/steward/npm.pkgs;
 
 	[[ -z "${SUDO_USER:-}" ]] || chown -R "$SUDO_USER" "$(npm config get cache)";
