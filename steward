@@ -1216,6 +1216,12 @@ function steward:apply() {
 	[[ "$EUID" -ne 0 && "$dry_run" != "true" ]] && exec sudo "$0" "$@";
 	# @todo ^^ $0 only applies if not sourced
 
+	# U3: unattended runs must not stall on sub-command prompts. Env forces the
+	# non-interactive path (apt/needrestart); the group's /dev/null stdin denies
+	# tty reads, while explicit `< file` redirects (e.g. ext) still override it.
+	export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 NONINTERACTIVE=1 CI=1;
+
+	{
 	# If a keyword was used then we will install its prerequisites.
 	steward::prereq:zip;
 	steward::prereq:npm;
@@ -1252,6 +1258,7 @@ function steward:apply() {
 	steward::apply:defer;
 
 	steward::apply:clean-up;
+	} < /dev/null;
 }
 
 function steward:help() {
