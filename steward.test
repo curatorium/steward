@@ -219,6 +219,18 @@ test:deb:url-slugified-into-filename() {
 	grep -qF "/var/cache/steward/https-example.com-pool-main-pkg_1.0-beta-1_amd64.deb" /tmp/steward/apt.pkgs || return 1;
 }
 
+test:apply:deb:downloads-with-retry-flags() {
+	reset;
+	steward:deb https://example.com/a.deb || return 1;
+	steward:deb --try https://example.com/b.deb || return 1;
+	( strict:on; fake curl; fake dpkg-deb; steward::apply:deb; ) 2>/dev/null || return 1;
+	[[ "$(grep -cF -- '-1fsSLR --retry 5 --retry-all-errors --retry-delay 2 --remove-on-error' "$TEST_DIR/cmd.log")" -eq 2 ]] || return 1;
+}
+
+test:apply:curl:every-call-uses-shared-flags() {
+	! grep -nE '^[^#]*\bcurl -[0-9a-zA-Z]' "$STEWARD" | grep -v '_CURL=(' | grep -q .;
+}
+
 # steward:bin Tests
 #------------------------------------------------------------------------------
 
@@ -2047,6 +2059,8 @@ try+temp    | deb --try --temp https://example/pkg.deb | path in apt-temp-try.pk
 missing-url | deb                                      | error                                  | $(t deb:missing-url)
 invalid-url | deb /local/path.deb                      | error                                  | $(t deb:invalid-url)
 slug-url    | deb https://ex/pkg_1.0~b+1_amd64.deb     | URL slugified into cache filename      | $(t deb:url-slugified-into-filename)
+retry-flags | apply:deb (plain and --try)             | curl gets --retry-all-errors flags     | $(t apply:deb:downloads-with-retry-flags)
+shared-curl | every download curl in steward           | built from shared _CURL flags          | $(t apply:curl:every-call-uses-shared-flags)
 
 ---
 
@@ -2491,14 +2505,14 @@ docker:fixtures() {
 			ca-certificates curl gpg gpg-agent python3 zip sudo
 		RUN set -e; \
 			mkdir -p /fixtures /build/bin /build/deb/DEBIAN; \
-			printf '%s\n' "#!/bin/sh\necho MYTOOL_OK" > /build/bin/mytool; \
+			printf '%b\n' "#!/bin/sh\necho MYTOOL_OK" > /build/bin/mytool; \
 			chmod +x /build/bin/mytool; \
 			cp /build/bin/mytool /fixtures/mybin; \
 			tar -czf /fixtures/tool.tgz -C /build bin; \
 			(cd /build && zip -qr /fixtures/tool.zip bin); \
-			printf '%s\n' "#!/bin/sh\necho EXT_OK $*" > /fixtures/installer.sh; \
+			printf '%b\n' "#!/bin/sh\necho EXT_OK \$*" > /fixtures/installer.sh; \
 			printf '%s\n' "steward:apt wget" > /fixtures/remote.Stewardfile; \
-			printf '%s\n' "Package: steward-fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: steward <t@example.com>\nDescription: fixture package" > /build/deb/DEBIAN/control; \
+			printf '%b\n' "Package: steward-fixture\nVersion: 1.0\nArchitecture: all\nMaintainer: steward <t@example.com>\nDescription: fixture package" > /build/deb/DEBIAN/control; \
 			dpkg-deb --build /build/deb /fixtures/fixture.deb
 		RUN gpg --batch --passphrase "" --quick-generate-key "steward fixture <fixture@example.com>" default default never && \
 			gpg --armor --export fixture@example.com > /fixtures/key.asc && \

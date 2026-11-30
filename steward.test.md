@@ -50,6 +50,8 @@ try+temp    | deb --try --temp https://example/pkg.deb | path in apt-temp-try.pk
 missing-url | deb                                      | error                                  | ✅
 invalid-url | deb /local/path.deb                      | error                                  | ✅
 slug-url    | deb https://ex/pkg_1.0~b+1_amd64.deb     | URL slugified into cache filename      | ✅
+retry-flags | apply:deb (plain and --try)             | curl gets --retry-all-errors flags     | ✅
+shared-curl | every download curl in steward           | built from shared _CURL flags          | ✅
 
 ---
 
@@ -504,5 +506,5 @@ requested-kept   | apt --temp jq; apt wget           | wget kept in the final im
 
 | ✅ Pass | ❌ Fail | ⚠️ Error |
 |---------|---------|----------|
-| 285 | 0 | 0 |
+| 287 | 0 | 0 |
 
