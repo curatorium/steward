@@ -133,6 +133,8 @@ function steward::init() {
 	# (jwt:expired) or 5xx/403 gets a fresh redirect. --retry-all-errors covers non-5xx codes.
 	_CURL=(curl -1fsSLR --retry 5 --retry-all-errors --retry-delay 2 --remove-on-error);
 
+	_DOCKERENV=/.dockerenv;
+
 	# shellcheck source=/dev/null
 	source /etc/os-release;
 	export ARCH DEBIAN_FRONTEND STEWARDFILE STEWARDFILE_DIR LC_COLLATE _SEP;
@@ -1170,7 +1172,7 @@ function steward::apply:prereqs() {
 }
 
 function steward::containerized() {
-	[[ -f /.dockerenv ]] && return 0;
+	[[ -f "$_DOCKERENV" ]] && return 0;
 	[[ -n "${container:-}" ]] && return 0;
 	grep -Eq 'docker|containerd|lxc' /proc/1/cgroup 2>/dev/null && return 0;
 	grep -q buildkit /proc/1/mountinfo 2>/dev/null && return 0;

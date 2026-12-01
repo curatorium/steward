@@ -1808,7 +1808,7 @@ test:apply:clean-up:skips-on-host() {
 	reset;
 	printf '%s\n' "build-dep" > /tmp/steward/apt-temp.pkgs;
 	printf '%s\n' "vim" > /tmp/steward/apt.pkgs;
-	( strict:on; fake apt; fake findmnt; steward::apply:clean-up; ) || return 1;
+	( strict:on; fake apt; fake findmnt; steward::containerized() { return 1; }; steward::apply:clean-up; ) || return 1;
 	logged "apt" && return 1;
 	return 0;
 }
@@ -1834,7 +1834,7 @@ test:containerized:true-on-buildkit-mountinfo() {
 }
 
 test:containerized:false-without-any-signal() {
-	( strict:on; steward::containerized; ) && return 1;
+	( strict:on; fake grep 'exit 1'; unset container; _DOCKERENV=/nonexistent; steward::containerized; ) && return 1;
 	return 0;
 }
 
